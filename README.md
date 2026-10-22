@@ -1,6 +1,8 @@
-# SimpleQA-MCQ 1K
+# LLM Confidence Eval
 
-A fixed, 1,000-question multiple-choice adaptation of SimpleQA for testing whether a model's stated confidence predicts answer correctness.
+Experiments and fixed datasets for evaluating whether LLM confidence scores predict answer correctness.
+
+The first dataset, **SimpleQA-MCQ 1K**, is a fixed, 1,000-question multiple-choice adaptation of SimpleQA.
 
 **Version: 0.1.0 — frozen candidate dataset.** The files contain real questions and completed choices, not a dataset generator. Structural checks pass; independent human review of the added distractors is still pending. Do not describe this release as a human-validated benchmark.
 
