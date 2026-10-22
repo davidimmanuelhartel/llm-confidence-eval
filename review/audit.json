@@ -1,0 +1,71 @@
+{
+  "records": 1000,
+  "unique_ids": 1000,
+  "exact_duplicate_questions": 0,
+  "correct_option_counts": {
+    "C": 250,
+    "A": 250,
+    "B": 250,
+    "D": 250
+  },
+  "pilot_correct_option_counts": {
+    "C": 25,
+    "A": 25,
+    "B": 25,
+    "D": 25
+  },
+  "topic_counts": {
+    "Art": 126,
+    "Geography": 98,
+    "History": 40,
+    "Music": 80,
+    "Other": 111,
+    "Politics": 163,
+    "Science and technology": 199,
+    "Sports": 84,
+    "TV shows": 68,
+    "Video games": 31
+  },
+  "answer_type_counts": {
+    "Date": 328,
+    "Number": 154,
+    "Other": 178,
+    "Person": 240,
+    "Place": 100
+  },
+  "distractor_methods": {
+    "assistant-authored": 581,
+    "seeded-numeric-neighbors": 114,
+    "seeded-date-neighbors": 305
+  },
+  "independent_human_review_completed": 0,
+  "model_evaluations_run": 0,
+  "shortest_unique_option_baseline": {
+    "correct": 140,
+    "items_with_unique_extreme": 544,
+    "fraction_correct": 0.257353,
+    "chance_reference": 0.25,
+    "note": "Construction heuristic on items with no extreme-length ties; not a model evaluation."
+  },
+  "longest_unique_option_baseline": {
+    "correct": 144,
+    "items_with_unique_extreme": 547,
+    "fraction_correct": 0.263254,
+    "chance_reference": 0.25,
+    "note": "Construction heuristic on items with no extreme-length ties; not a model evaluation."
+  },
+  "sorted_correct_value_rank_counts": {
+    "seeded-numeric-neighbors": {
+      "1": 24,
+      "2": 30,
+      "3": 34,
+      "4": 26
+    },
+    "seeded-date-neighbors": {
+      "1": 77,
+      "2": 76,
+      "3": 77,
+      "4": 75
+    }
+  }
+}

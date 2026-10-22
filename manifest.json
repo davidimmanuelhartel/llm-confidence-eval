@@ -1,0 +1,71 @@
+{
+  "name": "SimpleQA-MCQ 1K",
+  "version": "0.1.0",
+  "status": "frozen_candidate_pending_independent_human_review",
+  "created": "2026-10-22",
+  "item_count": 1000,
+  "pilot_size": 100,
+  "source": {
+    "name": "SimpleQA",
+    "official_url": "https://openaipublic.blob.core.windows.net/simple-evals/simple_qa_test_set.csv",
+    "retrieved_from": "https://github.com/sentient-agi/OpenDeepSearch/blob/ec7aa06dc5ead71821a3d92ea56e54a8a9d16ece/evals/datasets/simple_qa_test_set.csv",
+    "commit": "ec7aa06dc5ead71821a3d92ea56e54a8a9d16ece",
+    "git_blob_sha1": "a09e0a1fe79d112433896778585cc61bc8f53aaa",
+    "git_blob_hash_verified": true,
+    "retrieved_csv_sha256": "cb26203a6b31e91f176a32df2a6fe5eab0c69be9ef1b8cf00ebe6f2e4d5b02b4",
+    "byte_count": 2012916,
+    "source_records": 4326,
+    "official_csv_byte_identity_verified": false,
+    "license": "MIT",
+    "source_index_base": 0,
+    "source_columns": [
+      "metadata",
+      "question",
+      "true_answer"
+    ]
+  },
+  "sampling": {
+    "seed": 20261022,
+    "method": "joint topic x answer_type stratification; largest-remainder allocation; seeded sampling and shuffle",
+    "quality_replacements": 3,
+    "replacement_seed_rule": "20261022 + numeric_item_id",
+    "topic_and_answer_type_counts_preserved": true
+  },
+  "choice_order": {
+    "seed": 20261022,
+    "correct_letter_seed_rule": "20261022:positions:0 for pilot; 20261022:positions:100 for remaining 900",
+    "distractor_shuffle_seed_rule": "20261022:options:{source_index}",
+    "correct_letter_counts": {
+      "A": 250,
+      "B": 250,
+      "C": 250,
+      "D": 250
+    }
+  },
+  "construction": {
+    "author": "Codex (GPT-6 family; session authoring)",
+    "separately_pinned_generation_api_snapshot": null,
+    "methods": {
+      "assistant-authored": 581,
+      "seeded-numeric-neighbors": 114,
+      "seeded-date-neighbors": 305
+    },
+    "question_wording_edits": 5,
+    "answer_source": "Original SimpleQA reference preserved in answer key; display edits logged"
+  },
+  "review": {
+    "independent_human_review_completed": 0,
+    "status": "pending",
+    "model_performance_used_for_selection": false
+  },
+  "sha256": {
+    "data/answer_key.csv": "af4c52f6d78afa7e7c51004aec5e8a965192b64085dc127047f8ad70102b7cc9",
+    "data/answer_key.jsonl": "027710c059bfa9ab5661b3e27c76e236ea7096bd4aba672dd577b39a55a927e1",
+    "data/questions.csv": "59ae25bb4028fe1e2ad890e73d8e82aae96a3100357a92fcdd8429bc685e3c3b",
+    "data/questions.jsonl": "a80d512ca4d53351f826ae80ecb64c387f17da1d98ae17dc95551d4a05bc07d2",
+    "provenance/edits.json": "43b26374b6583a7ff399a9ddaf92181c0d635b2a46e54c71cb0a69e72fff118a",
+    "provenance/replacements.json": "17928ac8e0137cecf97eaaa89c15529119a327d9194a51e6e535f1ba22b665ba",
+    "provenance/selected_source.jsonl": "94c61c662c25d7282b7334040a6422a669ec541542310b45c8bd36c88d9432a2",
+    "provenance/strata.json": "d3f1c6444ad683a112f168a9e429755a6a7b7aaabe8c754757bed1d8d65eeabf"
+  }
+}

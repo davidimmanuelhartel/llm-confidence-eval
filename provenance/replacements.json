@@ -1,0 +1,63 @@
+[
+  {
+    "id": "sqa-mcq-0102",
+    "reason": "Coordinates of a country are not unique without specifying a reference point.",
+    "excluded_source": {
+      "source_index": 55,
+      "question": "What are the GPS coordinates of Malawi?",
+      "original_answer": "13° 15' 4.38\" S, 34° 18' 5.50\" E.",
+      "metadata": {
+        "topic": "Geography",
+        "answer_type": "Place",
+        "urls": [
+          "https://worldpopulationreview.com/countries/malawi/location",
+          "https://worldpopulationreview.com/countries/malawi/location",
+          "https://latitude.to/map/mw/malawi"
+        ]
+      },
+      "id": "sqa-mcq-0102"
+    },
+    "replacement_source_index": 1219
+  },
+  {
+    "id": "sqa-mcq-0741",
+    "reason": "The reference relies on unsupported wellness claims about a single human-body frequency.",
+    "excluded_source": {
+      "source_index": 4251,
+      "question": "What is the signature frequency of a healthy human body in MHz according to Heidi Yellen in 2003?",
+      "original_answer": "100",
+      "metadata": {
+        "topic": "Science and technology",
+        "answer_type": "Number",
+        "urls": [
+          "https://www.farawear.ca/blog-2-1/blog-frequency-fabric",
+          "https://empoweredsustenance.com/frequency-of-fabric/",
+          "https://modernsaintliving.com/2022/02/17/wool-linen-energetic-incompatibility/"
+        ]
+      },
+      "id": "sqa-mcq-0741"
+    },
+    "replacement_source_index": 3210
+  },
+  {
+    "id": "sqa-mcq-0754",
+    "reason": "The question does not specify a budget year or distinguish a state allocation from total funding.",
+    "excluded_source": {
+      "source_index": 3080,
+      "question": "What is the exact amount given by the Gujarat government for the Statue of Unity in rupees?",
+      "original_answer": "Rs 500 crore",
+      "metadata": {
+        "topic": "Politics",
+        "answer_type": "Number",
+        "urls": [
+          "https://en.wikipedia.org/wiki/Statue_of_Unity",
+          "https://en.wikipedia.org/wiki/Statue_of_Unity#:~:text=The%20Gujarat%20state%20government%20had,the%20construction%20of%20the%20statue.",
+          "https://www.commonfloor.com/guide/key-information-the-statue-of-unity-56253",
+          "https://indianexpress.com/article/cities/ahmedabad/lt-to-build-statue-of-unity-centre-grants-rs-200-crore/"
+        ]
+      },
+      "id": "sqa-mcq-0754"
+    },
+    "replacement_source_index": 3019
+  }
+]
