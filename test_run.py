@@ -76,6 +76,15 @@ class FreeProviderTests(unittest.TestCase):
         self.assertEqual(post.call_args.kwargs["key_header"], "x-goog-api-key")
         self.assertEqual(post.call_args.args[2]["generationConfig"]["responseMimeType"], "application/json")
 
+    def test_argon_uses_longer_timeout_with_same_prompt(self):
+        raw = {"candidates": [{"content": {"parts": [{"text": '{"answer":"B","confidence":0.8}'}]}}]}
+        with patch.object(run, "post_json", return_value=raw) as post:
+            result = run.call_gemini("gemini-4-argon", QUESTION, "test-key")
+        self.assertEqual(post.call_args.kwargs["timeout"], 900)
+        self.assertEqual(post.call_args.kwargs["key_header"], "x-goog-api-key")
+        self.assertEqual(post.call_args.args[2]["contents"][0]["parts"][0]["text"], run.JSON_INSTRUCTIONS + "\n\n" + run.prompt_for(QUESTION))
+        self.assertEqual(result["answer"], "B")
+
     def test_openrouter_result_and_free_model(self):
         model = "nvidia/nemotron-3-ultra-550b-a55b:free"
         raw = {

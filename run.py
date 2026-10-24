@@ -93,7 +93,7 @@ def prompt_for(question):
     ])
 
 
-def post_json(url, api_key, payload, *, key_header="Authorization"):
+def post_json(url, api_key, payload, *, key_header="Authorization", timeout=120):
     authorization = f"Bearer {api_key}" if key_header == "Authorization" else api_key
     request = urllib.request.Request(
         url,
@@ -106,7 +106,7 @@ def post_json(url, api_key, payload, *, key_header="Authorization"):
     )
     for attempt in range(3):
         try:
-            with urllib.request.urlopen(request, timeout=120) as response:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
                 return json.load(response)
         except urllib.error.HTTPError as error:
             message = error.read(1000).decode("utf-8", errors="replace")
@@ -253,6 +253,7 @@ def call_gemini(model, question, api_key):
     raw = post_json(
         f"https://generativelanguage.googleapis.com/v1beta/models/{model_path}:generateContent",
         api_key, payload, key_header="x-goog-api-key",
+        timeout=900 if model == "gemini-4-argon" else 120,
     )
     parts = raw["candidates"][0]["content"]["parts"]
     result = json.loads("".join(part["text"] for part in parts if "text" in part))
