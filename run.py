@@ -34,6 +34,7 @@ ANSWER_SCHEMA = {
     "additionalProperties": False,
 }
 JEV_INSTRUCTIONS = "Which choice correctly answers the question?"
+DECISIONS_INSTRUCTIONS = JEV_INSTRUCTIONS
 RETRYABLE = {429, 500, 502, 503, 504, 529}
 QUOTA_ERRORS = {
     "credit_balance_exhausted",
@@ -67,8 +68,10 @@ def load_local_keys():
 
 def deployment(value):
     provider, separator, model = value.partition(":")
-    if separator != ":" or provider not in {"jev", "openai", "gemini", "openrouter"} or not model:
-        raise argparse.ArgumentTypeError("Use jev:MODEL, openai:MODEL, gemini:MODEL, or openrouter:MODEL")
+    if separator != ":" or provider not in {"jev", "openai", "decisions", "gemini", "openrouter"} or not model:
+        raise argparse.ArgumentTypeError("Use jev:MODEL, openai:MODEL, decisions:MODEL, gemini:MODEL, or openrouter:MODEL")
+    if provider == "decisions" and model != "gpt-6-luna":
+        raise argparse.ArgumentTypeError("OpenAI Decisions currently supports only gpt-6-luna")
     if provider == "openrouter" and not model.endswith(":free"):
         raise argparse.ArgumentTypeError("OpenRouter models must use a specific :free model ID")
     return {"provider": provider, "model": model}
@@ -187,6 +190,40 @@ def call_openai(model, question, api_key):
     }
 
 
+def call_decisions(model, question, api_key):
+    payload = {
+        "model": model,
+        "input": question["question"],
+        "questions": [{
+            "type": "choice",
+            "name": "answer",
+            "instructions": DECISIONS_INSTRUCTIONS,
+            "choices": [
+                {"value": label, "description": question["options"][label]}
+                for label in "ABCD"
+            ],
+        }],
+    }
+    raw = post_json("https://api.openai.com/v1/decisions", api_key, payload)
+    answer = raw["answers"][0]
+    if answer.get("type") != "choice" or answer.get("name") != "answer":
+        raise ValueError(f"Expected an answer choice, got {answer.get('type')!r}")
+    probabilities = {entry["value"]: entry["probability"] for entry in answer["probabilities"]}
+    if set(probabilities) != set("ABCD"):
+        raise ValueError("Decision response did not include all four choice probabilities")
+    letter = answer["choice"]
+    return {
+        "answer": letter,
+        "confidence": probabilities[letter],
+        "confidence_source": "selected_choice_probability",
+        "probabilities": probabilities,
+        "provider_confidence": answer.get("confidence"),
+        "model_returned": raw.get("model"),
+        "usage": raw.get("usage"),
+        "raw_response": raw,
+    }
+
+
 def verbal_result(raw, result, model_returned, usage):
     return {
         "answer": result["answer"],
@@ -237,6 +274,8 @@ def call_model(target, question, api_key):
         return call_jev(target["model"], question, api_key)
     if target["provider"] == "openai":
         return call_openai(target["model"], question, api_key)
+    if target["provider"] == "decisions":
+        return call_decisions(target["model"], question, api_key)
     if target["provider"] == "gemini":
         return call_gemini(target["model"], question, api_key)
     return call_openrouter(target["model"], question, api_key)
@@ -252,7 +291,7 @@ def validate_result(result):
 
 
 def api_keys_for(targets):
-    variables = {"jev": "TYPESAFE_API_KEY", "openai": "OPENAI_API_KEY", "gemini": "GEMINI_API_KEY", "openrouter": "OPENROUTER_API_KEY"}
+    variables = {"jev": "TYPESAFE_API_KEY", "openai": "OPENAI_API_KEY", "decisions": "OPENAI_API_KEY", "gemini": "GEMINI_API_KEY", "openrouter": "OPENROUTER_API_KEY"}
     keys = {}
     for target in targets:
         provider = target["provider"]
@@ -287,6 +326,7 @@ def make_run(args, questions):
         "openai_instructions": INSTRUCTIONS,
         "gemini_openrouter_instructions": JSON_INSTRUCTIONS,
         "jev_instructions": JEV_INSTRUCTIONS,
+        "decisions_instructions": DECISIONS_INSTRUCTIONS,
     }
     if args.dry_run:
         print(json.dumps({
@@ -380,7 +420,7 @@ def run_questions(output, run, questions, keys):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--deployment", type=deployment, action="append", help="Repeat jev:MODEL, openai:MODEL, gemini:MODEL, or openrouter:MODEL")
+    parser.add_argument("--deployment", type=deployment, action="append", help="Repeat jev:MODEL, openai:MODEL, decisions:MODEL, gemini:MODEL, or openrouter:MODEL")
     parser.add_argument("--count", type=int, help="Number of questions to sample")
     parser.add_argument("--seed", type=int, default=42, help="Sampling seed (default: 42)")
     parser.add_argument("--delay", type=float, help="Minimum seconds between requests, recorded in the run")

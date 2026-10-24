@@ -32,10 +32,16 @@ The choices were assembled from other SimpleQA answers of the same answer type, 
 
 ## Run models
 
-Set the key for each provider you use: `TYPESAFE_API_KEY` for Jev, `OPENAI_API_KEY` for OpenAI, `GEMINI_API_KEY` for Google Gemini, or `OPENROUTER_API_KEY` for OpenRouter. Put keys in the environment or in a local `api-keys.local` file with one `KEY=value` line per key. The local file is excluded from Git. Select each provider and model together:
+Set the key for each provider you use: `TYPESAFE_API_KEY` for Jev, `OPENAI_API_KEY` for OpenAI Responses and Decisions, `GEMINI_API_KEY` for Google Gemini, or `OPENROUTER_API_KEY` for OpenRouter. Put keys in the environment or in a local `api-keys.local` file with one `KEY=value` line per key. The local file is excluded from Git. Select each provider and model together:
 
 ```sh
 python3 run.py --deployment jev:jev-latest --deployment openai:YOUR_MODEL_ID --count 100 --seed 42
+```
+
+OpenAI [Decisions API](https://developers.openai.com/api/docs/guides/decisions) uses `gpt-6-luna` and returns a probability for each supplied choice:
+
+```sh
+python3 run.py --deployment decisions:gpt-6-luna --count 10 --seed 42 --output runs/decisions-gpt-6-luna-pilot-10
 ```
 
 Free tier examples (choose a separate `--output` directory for each run):
@@ -54,7 +60,7 @@ To continue an interrupted run, use `python3 run.py --resume runs/RUN_DIRECTORY`
 
 For a large free-tier run, `--delay 3` spaces requests by at least three seconds after each response. The delay is saved in `run.json` and reused on resume. Gemini's per-project minute and day limits are visible in [Google AI Studio](https://aistudio.google.com/usage?tab=rate-limit); a run can be resumed after a daily limit resets.
 
-Jev results use the probability of the selected choice as `confidence`. The API's separate `confidence` field is retained as `provider_confidence`. OpenAI, Gemini, and OpenRouter results use the model's stated probability. A run asks each selected model once per question. The response records the returned model ID and full API response for later inspection.
+Jev and OpenAI Decisions results use the probability of the selected choice as `confidence`. Each API's separate `confidence` field is retained as `provider_confidence`. OpenAI Responses, Gemini, and OpenRouter results use the model's stated probability. A run asks each selected model once per question. The response records the returned model ID and full API response for later inspection.
 
 ## Source and license
 

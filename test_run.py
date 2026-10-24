@@ -15,6 +15,39 @@ QUESTION = {
 
 
 class FreeProviderTests(unittest.TestCase):
+    def test_openai_decisions_choice_probabilities(self):
+        raw = {
+            "answers": [{
+                "type": "choice", "name": "answer", "choice": "B", "confidence": 0.71,
+                "probabilities": [
+                    {"value": "A", "probability": 0.05},
+                    {"value": "B", "probability": 0.8},
+                    {"value": "C", "probability": 0.1},
+                    {"value": "D", "probability": 0.05},
+                ],
+            }],
+            "model": "gpt-6-luna", "usage": {"input_tokens": 40},
+        }
+        with patch.object(run, "post_json", return_value=raw) as post:
+            result = run.call_decisions("gpt-6-luna", QUESTION, "test-key")
+        self.assertEqual(post.call_args.args[0], "https://api.openai.com/v1/decisions")
+        payload = post.call_args.args[2]
+        self.assertEqual(payload["input"], QUESTION["question"])
+        self.assertEqual([choice["description"] for choice in payload["questions"][0]["choices"]], list(QUESTION["options"].values()))
+        self.assertEqual(result["answer"], "B")
+        self.assertEqual(result["confidence"], 0.8)
+        self.assertEqual(result["provider_confidence"], 0.71)
+        self.assertEqual(result["confidence_source"], "selected_choice_probability")
+        self.assertEqual(run.deployment("decisions:gpt-6-luna")["model"], "gpt-6-luna")
+
+    def test_openai_responses_still_uses_verbal_probability(self):
+        raw = {"output": [{"content": [{"type": "output_text", "text": '{"answer":"B","confidence":0.9}'}]}], "model": "gpt-4o-mini"}
+        with patch.object(run, "post_json", return_value=raw) as post:
+            result = run.call_openai("gpt-4o-mini", QUESTION, "test-key")
+        self.assertEqual(post.call_args.args[0], "https://api.openai.com/v1/responses")
+        self.assertEqual(result["confidence"], 0.9)
+        self.assertEqual(result["confidence_source"], "verbal_probability")
+
     def test_closed_connection_is_retried(self):
         class Response:
             def __enter__(self):
