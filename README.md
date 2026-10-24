@@ -101,9 +101,9 @@ python3 evaluate.py --serve
 
 Then open <http://127.0.0.1:8765>. The local server serves only the report and
 its analysis JSON. No API requests are made. Generated reports remain local.
-The three source runs are configured in `evaluate.py` under `RUNS`.
+The five source runs are configured in `evaluate.py` under `RUNS`.
 
-The report compares only questions successfully answered by all three systems,
+The report compares only questions successfully answered by all five systems,
 with pending and failed counts shown separately. It includes 95% accuracy
 intervals, paired bootstrap intervals, fixed 10% confidence groups, confidence-distribution histograms,
 and accuracy at a selected minimum confidence. The cutoff includes tied scores
