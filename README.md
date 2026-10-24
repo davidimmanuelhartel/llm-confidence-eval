@@ -41,7 +41,8 @@ python3 run.py --deployment jev:jev-latest --deployment openai:YOUR_MODEL_ID --c
 Free tier examples (choose a separate `--output` directory for each run):
 
 ```sh
-python3 run.py --deployment gemini:gemini-3.1-flash-lite --count 10 --seed 42 --output runs/gemini-flash-lite-pilot-10
+python3 run.py --deployment gemini:gemini-3.8-flash --count 10 --seed 42 --output runs/gemini-3.8-flash-pilot-10
+python3 run.py --deployment gemini:gemini-3.5-flash-lite --count 10 --seed 42 --output runs/gemini-3.5-flash-lite-pilot-10
 python3 run.py --deployment openrouter:nvidia/nemotron-3-ultra-550b-a55b:free --count 10 --seed 42 --output runs/nemotron-ultra-pilot-10
 ```
 
