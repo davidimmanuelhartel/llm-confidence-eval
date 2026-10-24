@@ -32,7 +32,7 @@ The choices were assembled from other SimpleQA answers of the same answer type, 
 
 ## Run models
 
-Set `TYPESAFE_API_KEY` for Jev and `OPENAI_API_KEY` for OpenAI, either in the environment or in a local `.env.local` file with one `KEY=value` line per key. The local file is excluded from Git. Select each provider and model together:
+Set `TYPESAFE_API_KEY` for Jev and `OPENAI_API_KEY` for OpenAI, either in the environment or in a local `api-keys.local` file with one `KEY=value` line per key. The local file is excluded from Git. Select each provider and model together:
 
 ```sh
 python3 run.py --deployment jev:jev-latest --deployment openai:YOUR_MODEL_ID --count 100 --seed 42

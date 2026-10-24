@@ -34,17 +34,17 @@ def utc_now():
 
 
 def load_local_keys():
-    path = ROOT / ".env.local"
-    if not path.exists():
-        return
-    for line in path.read_text().splitlines():
-        line = line.strip()
-        if not line or line.startswith("#"):
+    for path in (ROOT / "api-keys.local", ROOT / ".env.local"):
+        if not path.exists():
             continue
-        name, separator, value = line.partition("=")
-        name = name.strip()
-        if separator and name in {"TYPESAFE_API_KEY", "OPENAI_API_KEY"} and not os.getenv(name):
-            os.environ[name] = value.strip().strip('"').strip("'")
+        for line in path.read_text().splitlines():
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            name, separator, value = line.partition("=")
+            name = name.strip()
+            if separator and name in {"TYPESAFE_API_KEY", "OPENAI_API_KEY"} and not os.getenv(name):
+                os.environ[name] = value.strip().strip('"').strip("'")
 
 
 def deployment(value):
