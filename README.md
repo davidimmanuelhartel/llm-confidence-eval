@@ -30,8 +30,6 @@ D. {options.D}
 
 The choices were assembled from other SimpleQA answers of the same answer type, with nearby values for straightforward dates and numbers. Choice letters are approximately balanced. The distractors are automatically generated and need factual review before using the results to draw conclusions: some may be implausible or also valid answers.
 
-To check file structure and checksums, run `python3 scripts/validate.py`.
-
 ## Source and license
 
 Source: [OpenAI SimpleQA](https://github.com/openai/simple-evals), [paper](https://arxiv.org/abs/2411.04368), [official CSV](https://openaipublic.blob.core.windows.net/simple-evals/simple_qa_test_set.csv). This release uses a [pinned mirror](https://github.com/sentient-agi/OpenDeepSearch/blob/ec7aa06dc5ead71821a3d92ea56e54a8a9d16ece/evals/datasets/simple_qa_test_set.csv) of the 4,326-row source, identified by the Git blob hash in `manifest.json`. The upstream MIT license is included in `LICENSE`.
