@@ -131,16 +131,17 @@ Resume the output directory after interruption; completed answers are skipped.
 
 ### Shared instructions for new runs
 
-New runs record `prompt_protocol: unified-v2`. OpenAI, Gemini, Claude and
+New runs record `prompt_protocol: shared-v3`, matching the original OpenAI and Claude instruction text. OpenAI, Gemini, Claude and
 OpenRouter receive the same instruction text in the provider's system/instructions
 field, and the same question and A–D choices in the user input:
 
 ```text
-Choose exactly one answer, A, B, C, or D. Report your probability from 0 to 1 that your selected answer is correct. Answer the question using the supplied choices. Return only JSON with keys "answer" and "confidence".
+Choose exactly one answer, A, B, C, or D. Report your probability from 0 to 1 that your selected answer is correct. Answer the question using the supplied choices.
 ```
 
 The instruction avoids an example answer or confidence value. Providers still use
 their own API formatting mechanisms. Jev and Decisions keep their choice API
 instructions. Existing run directories preserve the original saved instructions
-and Gemini's original combined user-message format when resumed. Compare new
-protocol runs separately from the existing report; do not pool their results.
+and Gemini's original combined user-message format when resumed. New Gemini runs can be compared with the original OpenAI and Claude runs.
+Keep the earlier Gemini runs separate; do not pool results across prompt versions.
+Previously created `unified-v2` runs retain their saved instruction text.

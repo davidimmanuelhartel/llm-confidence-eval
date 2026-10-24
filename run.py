@@ -28,7 +28,7 @@ INSTRUCTIONS = (
     "Answer the question using the supplied choices."
 )
 JSON_INSTRUCTIONS = INSTRUCTIONS + ' Return only JSON: {"answer":"A","confidence":0.75}.'
-UNIFIED_INSTRUCTIONS = INSTRUCTIONS + ' Return only JSON with keys "answer" and "confidence".'
+UNIFIED_INSTRUCTIONS = INSTRUCTIONS
 ANSWER_SCHEMA = {
     "type": "object",
     "properties": {
@@ -308,7 +308,7 @@ def target_for_run(target, config):
     provider = target["provider"]
     if provider not in {"openai", "anthropic", "gemini", "openrouter"}:
         return target
-    unified = config.get("prompt_protocol") == "unified-v2"
+    unified = config.get("prompt_protocol") in {"unified-v2", "shared-v3"}
     if unified:
         instructions = config["classical_instructions"]
     elif provider == "openai":
@@ -377,7 +377,7 @@ def make_run(args, questions):
         "delay_seconds": args.delay or 0,
         "question_ids": [item["id"] for item in selected],
         "deployments": targets,
-        "prompt_protocol": "unified-v2",
+        "prompt_protocol": "shared-v3",
         "classical_instructions": UNIFIED_INSTRUCTIONS,
         "openai_instructions": UNIFIED_INSTRUCTIONS,
         "anthropic_settings": {"instructions": UNIFIED_INSTRUCTIONS, "thinking": "adaptive", "effort": "medium", "max_tokens": 16384, "api_version": "2026-10-21"},
