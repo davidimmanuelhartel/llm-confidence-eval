@@ -40,7 +40,7 @@ def wilson(correct, n):
 
 def groups(rows, mode):
     bins = []
-    if mode in ("5", "10", "20"):
+    if mode in ("1", "5", "10", "20"):
         width = int(mode) / 100
         for i in range(round(1/width)):
             selected = [(p,y) for p,y in rows if min(int(p/width + 1e-10), round(1/width)-1) == i]
@@ -133,7 +133,7 @@ def metrics(rows):
         return None
     accuracy = sum(y for p,y in rows)/n
     confidence = sum(p for p,y in rows)/n
-    binned = {mode: groups(rows, mode) for mode in ("5", "10", "20", "equal")}
+    binned = {mode: groups(rows, mode) for mode in ("1", "5", "10", "20", "equal")}
     return dict(n=n, accuracy=accuracy, confidence=confidence, gap=confidence-accuracy,
                 accuracy_interval=wilson(sum(y for p,y in rows), n),
                 brier=sum((p-y)**2 for p,y in rows)/n, auc=auc(rows),

@@ -105,7 +105,7 @@ The six source runs are configured in `evaluate.py` under `RUNS`.
 
 The report compares only questions successfully answered by all six systems,
 with pending and failed counts shown separately. It includes 95% accuracy
-intervals, paired bootstrap intervals, sliding 10-point confidence windows (minimum 10 answers), 5% distribution histograms,
+intervals, paired bootstrap intervals, sliding 10-point confidence windows (minimum 10 answers), 1% distribution histograms,
 and accuracy at a selected minimum confidence. The cutoff includes tied scores
 and shows retained counts, share, and accuracy uncertainty. Jev uses run 1. ECE still uses fixed 10% bins and all answers.
 A limited dataset spot check and its unresolved findings appear in the methods.
