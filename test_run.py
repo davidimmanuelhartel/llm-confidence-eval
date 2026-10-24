@@ -85,6 +85,38 @@ class FreeProviderTests(unittest.TestCase):
         self.assertEqual(post.call_args.args[2]["contents"][0]["parts"][0]["text"], run.JSON_INSTRUCTIONS + "\n\n" + run.prompt_for(QUESTION))
         self.assertEqual(result["answer"], "B")
 
+    def test_anthropic_parses_answer_without_thinking(self):
+        raw = {"stop_reason": "end_turn", "content": [
+            {"type": "thinking", "thinking": "internal"},
+            {"type": "text", "text": '{"answer":"B","confidence":0.82}'}],
+            "model": "claude-sonnet-5-5", "usage": {"input_tokens": 100, "output_tokens": 80}}
+        with patch.object(run, "post_json", return_value=raw) as post:
+            result = run.call_model(run.deployment("anthropic:claude-sonnet-5-5"), QUESTION, "test-key")
+        self.assertEqual(result["answer"], "B")
+        self.assertEqual(result["confidence"], .82)
+        self.assertEqual(result["confidence_source"], "verbal_probability")
+        self.assertEqual(post.call_args.args[0], "https://api.anthropic.com/v1/messages")
+        self.assertEqual(post.call_args.kwargs["key_header"], "x-api-key")
+        self.assertEqual(post.call_args.kwargs["extra_headers"]["anthropic-version"], "2026-10-21")
+        self.assertEqual(post.call_args.args[2]["output_config"]["effort"], "medium")
+
+    def test_anthropic_rejects_truncated_and_refused_responses(self):
+        for stop,details in [("max_tokens",None),("end_turn",{"type":"refusal"})]:
+            raw = {"stop_reason": stop,"stop_details":details,"content":[{"type":"text","text":'{"answer":"B","confidence":0.8}'}]}
+            with patch.object(run,"post_json",return_value=raw):
+                with self.assertRaisesRegex(ValueError,"incomplete or refused"):
+                    run.call_anthropic("claude-sonnet-5-5",QUESTION,"test-key")
+
+    def test_transport_sends_anthropic_headers(self):
+        response=unittest.mock.MagicMock()
+        response.__enter__.return_value=response
+        with patch.object(run.urllib.request,"urlopen",return_value=response) as request, patch.object(run.json,"load",return_value={}):
+            run.post_json("https://api.anthropic.com/v1/messages","test-key",{},key_header="x-api-key",extra_headers={"anthropic-version":"2026-10-21"})
+        headers={k.lower():v for k,v in request.call_args.args[0].header_items()}
+        self.assertEqual(headers['x-api-key'],'test-key')
+        self.assertEqual(headers['anthropic-version'],'2026-10-21')
+        self.assertNotIn('authorization',headers)
+
     def test_openrouter_result_and_free_model(self):
         model = "nvidia/nemotron-3-ultra-550b-a55b:free"
         raw = {

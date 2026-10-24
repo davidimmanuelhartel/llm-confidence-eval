@@ -66,14 +66,14 @@ def load_local_keys():
                 continue
             name, separator, value = line.partition("=")
             name = name.strip()
-            if separator and name in {"TYPESAFE_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY"} and not os.getenv(name):
+            if separator and name in {"TYPESAFE_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY", "ANTHROPIC_API_KEY"} and not os.getenv(name):
                 os.environ[name] = value.strip().strip('"').strip("'")
 
 
 def deployment(value):
     provider, separator, model = value.partition(":")
-    if separator != ":" or provider not in {"jev", "openai", "decisions", "gemini", "openrouter"} or not model:
-        raise argparse.ArgumentTypeError("Use jev:MODEL, openai:MODEL, decisions:MODEL, gemini:MODEL, or openrouter:MODEL")
+    if separator != ":" or provider not in {"jev", "openai", "decisions", "gemini", "openrouter", "anthropic"} or not model:
+        raise argparse.ArgumentTypeError("Use jev:MODEL, openai:MODEL, decisions:MODEL, gemini:MODEL, anthropic:MODEL, or openrouter:MODEL")
     if provider == "decisions" and model != "gpt-6-luna":
         raise argparse.ArgumentTypeError("OpenAI Decisions currently supports only gpt-6-luna")
     if provider == "openrouter" and not model.endswith(":free"):
@@ -93,7 +93,7 @@ def prompt_for(question):
     ])
 
 
-def post_json(url, api_key, payload, *, key_header="Authorization", timeout=120):
+def post_json(url, api_key, payload, *, key_header="Authorization", timeout=120, extra_headers=None):
     authorization = f"Bearer {api_key}" if key_header == "Authorization" else api_key
     request = urllib.request.Request(
         url,
@@ -101,6 +101,7 @@ def post_json(url, api_key, payload, *, key_header="Authorization", timeout=120)
         headers={
             key_header: authorization,
             "Content-Type": "application/json",
+            **(extra_headers or {}),
         },
         method="POST",
     )
@@ -260,6 +261,30 @@ def call_gemini(model, question, api_key):
     return verbal_result(raw, result, raw.get("modelVersion"), raw.get("usageMetadata"))
 
 
+def call_anthropic(model, question, api_key):
+    payload = {
+        "model": model,
+        "max_tokens": 16384,
+        "system": INSTRUCTIONS,
+        "messages": [{"role": "user", "content": prompt_for(question)}],
+        "thinking": {"type": "adaptive"},
+        "output_config": {
+            "effort": "medium",
+            "format": {"type": "json_schema", "schema": ANSWER_SCHEMA},
+        },
+    }
+    raw = post_json("https://api.anthropic.com/v1/messages", api_key, payload,
+                    key_header="x-api-key", timeout=900,
+                    extra_headers={"anthropic-version": "2026-10-21"})
+    if raw.get("stop_reason") != "end_turn" or (raw.get("stop_details") or {}).get("type") == "refusal":
+        raise ValueError(f"Claude response incomplete or refused: {raw.get('stop_reason')}, {raw.get('stop_details')}")
+    texts = [block["text"] for block in raw.get("content", []) if block.get("type") == "text"]
+    if not texts:
+        raise ValueError("Claude response has no answer text")
+    result = json.loads("".join(texts))
+    return verbal_result(raw, result, raw.get("model"), raw.get("usage"))
+
+
 def call_openrouter(model, question, api_key):
     payload = {
         "model": model,
@@ -283,6 +308,8 @@ def call_model(target, question, api_key):
         return call_decisions(target["model"], question, api_key)
     if target["provider"] == "gemini":
         return call_gemini(target["model"], question, api_key)
+    if target["provider"] == "anthropic":
+        return call_anthropic(target["model"], question, api_key)
     return call_openrouter(target["model"], question, api_key)
 
 
@@ -296,7 +323,7 @@ def validate_result(result):
 
 
 def api_keys_for(targets):
-    variables = {"jev": "TYPESAFE_API_KEY", "openai": "OPENAI_API_KEY", "decisions": "OPENAI_API_KEY", "gemini": "GEMINI_API_KEY", "openrouter": "OPENROUTER_API_KEY"}
+    variables = {"jev": "TYPESAFE_API_KEY", "openai": "OPENAI_API_KEY", "decisions": "OPENAI_API_KEY", "gemini": "GEMINI_API_KEY", "openrouter": "OPENROUTER_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}
     keys = {}
     for target in targets:
         provider = target["provider"]
@@ -329,6 +356,7 @@ def make_run(args, questions):
         "question_ids": [item["id"] for item in selected],
         "deployments": targets,
         "openai_instructions": INSTRUCTIONS,
+        "anthropic_settings": {"instructions": INSTRUCTIONS, "thinking": "adaptive", "effort": "medium", "max_tokens": 16384, "api_version": "2026-10-21"},
         "gemini_openrouter_instructions": JSON_INSTRUCTIONS,
         "jev_instructions": JEV_INSTRUCTIONS,
         "decisions_instructions": DECISIONS_INSTRUCTIONS,
@@ -479,7 +507,7 @@ def execute_questions(output, run, questions, keys, concurrency, stop_event):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--deployment", type=deployment, action="append", help="Repeat jev:MODEL, openai:MODEL, decisions:MODEL, gemini:MODEL, or openrouter:MODEL")
+    parser.add_argument("--deployment", type=deployment, action="append", help="Repeat jev:MODEL, openai:MODEL, decisions:MODEL, gemini:MODEL, anthropic:MODEL, or openrouter:MODEL")
     parser.add_argument("--count", type=int, help="Number of questions to sample")
     parser.add_argument("--seed", type=int, default=42, help="Sampling seed (default: 42)")
     parser.add_argument("--delay", type=float, help="Minimum seconds between requests, recorded in the run")

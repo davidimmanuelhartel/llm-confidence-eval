@@ -111,3 +111,20 @@ and shows retained counts, share, and accuracy uncertainty. Jev uses run 1. ECE 
 A limited dataset spot check and its unresolved findings appear in the methods.
 
 Run the offline checks with `python3 -m unittest test_run test_evaluate`.
+
+### Claude Sonnet
+
+Create a workspace-scoped API key at https://platform.claude.com/settings/keys
+and add credits in the Claude Console. Add `ANTHROPIC_API_KEY=...` to
+`api-keys.local`. Run the same full dataset with:
+
+```sh
+python3 run.py --deployment anthropic:claude-sonnet-5-5 --count 4326 --seed 42 --concurrency 5 --output runs/claude-sonnet-5-5-full-2026-10-25
+```
+
+Claude uses the same instructions as OpenAI Responses, with structured JSON
+for the answer and stated confidence. Settings: adaptive thinking, medium effort,
+16,384 maximum output tokens including thinking, API version 2026-10-21.
+These settings are recorded in `run.json`; returned model ID and usage are saved
+with each answer. Truncated and refused responses are recorded as errors.
+Resume the output directory after interruption; completed answers are skipped.
