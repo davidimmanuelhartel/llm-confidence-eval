@@ -2,10 +2,14 @@
 
 import argparse
 import datetime as dt
+import concurrent.futures
+import fcntl
 import http.client
 import json
 import os
 import random
+import signal
+import threading
 import sys
 import time
 import urllib.error
@@ -365,57 +369,111 @@ def current_results(path):
     return latest
 
 
-def run_questions(output, run, questions, keys):
+def run_questions(output, run, questions, keys, concurrency=1):
+    """Only the coordinator writes results; workers perform independent requests."""
+    if concurrency < 1:
+        raise ValueError("--concurrency must be at least 1")
+    # Preserve the existing pacing semantics for runs with a configured delay.
+    if concurrency > 1 and run.get("delay_seconds", 0):
+        raise ValueError("Parallel requests require a run with --delay 0")
+    with (output / ".runner.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError("Another runner is already writing to this run")
+        stop_event = threading.Event()
+        def stop_requested(signum, frame):
+            stop_event.set()
+            print("Stopping: saving in-flight responses before exiting. Please wait.", flush=True)
+        previous = signal.signal(signal.SIGINT, stop_requested)
+        try:
+            return execute_questions(output, run, questions, keys, concurrency, stop_event)
+        finally:
+            signal.signal(signal.SIGINT, previous)
+
+
+def execute_questions(output, run, questions, keys, concurrency, stop_event):
     api_keys = api_keys_for(run["deployments"])
     results_path = output / "results.jsonl"
     latest = current_results(results_path)
-    total = len(run["question_ids"]) * len(run["deployments"])
-    completed = 0
-    last_request_end = None
-    for question_id in run["question_ids"]:
-        question = questions[question_id]
-        key = keys[question_id]
-        for target in run["deployments"]:
-            identity = (question_id, target["provider"], target["model"])
-            if latest.get(identity, {}).get("status") == "ok":
-                completed += 1
-                continue
-            if last_request_end is not None:
-                remaining = run.get("delay_seconds", 0) - (time.monotonic() - last_request_end)
-                if remaining > 0:
-                    time.sleep(remaining)
-            start = time.monotonic()
-            row = {
-                "question_id": question_id,
-                "provider": target["provider"],
-                "model_requested": target["model"],
-                "correct_option": key["correct_option"],
-                "timestamp": utc_now(),
-            }
-            fatal_error = None
+    tasks = [(qid, target) for qid in run["question_ids"] for target in run["deployments"]]
+    total = len(tasks)
+    pending = [(qid, target) for qid, target in tasks
+               if latest.get((qid, target["provider"], target["model"]), {}).get("status") != "ok"]
+    completed = total - len(pending)
+    with (output / "executions.jsonl").open("a") as handle:
+        handle.write(json.dumps({"started_at": utc_now(), "concurrency": concurrency,
+                                 "remaining": len(pending)}) + "\n")
+
+    def request(task):
+        question_id, target = task
+        start = time.monotonic()
+        row = {
+            "question_id": question_id, "provider": target["provider"],
+            "model_requested": target["model"], "correct_option": keys[question_id]["correct_option"],
+            "timestamp": utc_now(),
+        }
+        fatal_error = None
+        try:
+            response = call_model(target, questions[question_id], api_keys[target["provider"]])
+            validate_result(response)
+            row.update(response)
+            row["correct"] = response["answer"] == row["correct_option"]
+            row["status"] = "ok"
+        except (RuntimeError, ValueError, KeyError, TypeError) as error:
+            row.update({"status": "error", "error": str(error)})
+            if isinstance(error, APIRequestError):
+                fatal_error = str(error)
+        row["latency_ms"] = round((time.monotonic() - start) * 1000)
+        return row, fatal_error
+
+    stopped = False
+    failure = None
+    iterator = iter(pending)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=concurrency) as executor:
+        active = set()
+
+        def fill():
+            while not stopped and not stop_event.is_set() and len(active) < concurrency:
+                task = next(iterator, None)
+                if task is None:
+                    break
+                active.add(executor.submit(request, task))
+
+        fill()
+        while active:
             try:
-                response = call_model(target, question, api_keys[target["provider"]])
-                validate_result(response)
-                row.update(response)
-                row["correct"] = response["answer"] == key["correct_option"]
-                row["status"] = "ok"
-            except (RuntimeError, ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
-                row.update({"status": "error", "error": str(error)})
-                if isinstance(error, APIRequestError):
-                    fatal_error = str(error)
-            row["latency_ms"] = round((time.monotonic() - start) * 1000)
-            with results_path.open("a") as handle:
-                handle.write(json.dumps(row, ensure_ascii=False) + "\n")
-            latest[identity] = row
-            last_request_end = time.monotonic()
-            completed += 1
-            print(f"{completed}/{total} {target['provider']}:{target['model']} {question_id} {row['status']}", flush=True)
-            if fatal_error:
-                raise ValueError(f"Stopped after API failure for {target['provider']}:{target['model']}: {fatal_error}")
+                done, _ = concurrent.futures.wait(active, timeout=0.25,
+                    return_when=concurrent.futures.FIRST_COMPLETED)
+            except KeyboardInterrupt:
+                stopped = True
+                print("Stopping: saving in-flight responses before exiting. Please wait.", flush=True)
+                continue
+            for future in done:
+                row, fatal_error = future.result()
+                with results_path.open("a") as handle:
+                    handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+                identity = (row["question_id"], row["provider"], row["model_requested"])
+                latest[identity] = row
+                active.remove(future)
+                completed += 1
+                print(f"{completed}/{total} {row['provider']}:{row['model_requested']} {row['question_id']} {row['status']}", flush=True)
+                if fatal_error:
+                    stopped = True
+                    failure = failure or fatal_error
+            if done and not stopped and run.get("delay_seconds", 0):
+                try:
+                    time.sleep(run["delay_seconds"])
+                except KeyboardInterrupt:
+                    stopped = True
+            fill()
+    successes = sum(latest.get((qid, t["provider"], t["model"]), {}).get("status") == "ok"
+                    for qid, t in tasks)
     print(f"Results: {results_path}")
-    failures = sum(row["status"] != "ok" for row in latest.values())
-    print(f"Completed: {total - failures}/{total}; failed: {failures}")
-    return failures
+    print(f"Completed: {successes}/{total}; remaining or failed: {total - successes}")
+    if failure:
+        raise ValueError(f"Stopped after API failure; in-flight results saved: {failure}")
+    return total - successes
 
 
 def main():
@@ -424,19 +482,22 @@ def main():
     parser.add_argument("--count", type=int, help="Number of questions to sample")
     parser.add_argument("--seed", type=int, default=42, help="Sampling seed (default: 42)")
     parser.add_argument("--delay", type=float, help="Minimum seconds between requests, recorded in the run")
+    parser.add_argument("--concurrency", type=int, default=1, help="Requests in flight (default: 1); also supported on resume")
     parser.add_argument("--output", type=Path, help="New run directory (default: runs/<timestamp>)")
     parser.add_argument("--resume", type=Path, help="Resume an existing run directory")
     parser.add_argument("--dry-run", action="store_true", help="Show selection and call count without API requests")
     args = parser.parse_args()
 
     try:
+        if args.concurrency < 1:
+            raise ValueError("--concurrency must be at least 1")
         load_local_keys()
         questions_list = read_jsonl(QUESTIONS)
         questions = {item["id"]: item for item in questions_list}
         keys = {item["id"]: item for item in read_jsonl(KEYS)}
         output, run = resume_run(args) if args.resume else make_run(args, questions_list)
         if run is not None:
-            if run_questions(output, run, questions, keys):
+            if run_questions(output, run, questions, keys, args.concurrency):
                 sys.exit(1)
     except (ValueError, OSError, KeyError) as error:
         parser.exit(2, f"Error: {error}\n")

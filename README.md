@@ -65,3 +65,49 @@ Jev and OpenAI Decisions results use the probability of the selected choice as `
 ## Source and license
 
 Source: [OpenAI SimpleQA](https://github.com/openai/simple-evals), [paper](https://arxiv.org/abs/2411.04368), [official CSV](https://openaipublic.blob.core.windows.net/simple-evals/simple_qa_test_set.csv). This release uses a [pinned mirror](https://github.com/sentient-agi/OpenDeepSearch/blob/ec7aa06dc5ead71821a3d92ea56e54a8a9d16ece/evals/datasets/simple_qa_test_set.csv) of the 4,326-row source, identified by the Git blob hash in `manifest.json`. The upstream MIT license is included in `LICENSE`.
+
+### Parallel requests
+
+Use `--concurrency 5` to keep up to five independent requests in flight:
+
+```sh
+python3 run.py --resume runs/openai-gpt-6-luna-responses-full-2026-10-24 --concurrency 5
+```
+
+Stop the existing process with Ctrl-C and wait for it to exit before resuming.
+Completed answers are skipped; each new answer is appended as it finishes.
+The coordinator writes results, and a lock prevents two updated runners from
+writing to the same run. Execution settings are recorded in `executions.jsonl`.
+Question selection, prompts, and model settings are preserved. Results may arrive
+in a different order, so analyses should match answers by question ID.
+
+Concurrency defaults to 1 and requires a run with zero request delay. Start with
+5; provider rate limits may constrain the speedup. On an API failure, the runner
+stops scheduling and saves in-flight responses before exiting. Ctrl-C also drains
+in-flight requests; wait for the final results message before resuming.
+
+### Visual comparison report
+
+```sh
+python3 evaluate.py
+```
+
+Open `reports/comparison.html` for a standalone report. To update the page from
+saved results every minute while Luna runs, start this in another terminal:
+
+```sh
+python3 evaluate.py --serve
+```
+
+Then open <http://127.0.0.1:8765>. The local server serves only the report and
+its analysis JSON. No API requests are made. Generated reports remain local.
+The three source runs are configured in `evaluate.py` under `RUNS`.
+
+The report compares only questions successfully answered by all three systems,
+with pending and failed counts shown separately. It includes 95% accuracy
+intervals, paired bootstrap intervals, 10%/20%/similar-size confidence groups,
+and accuracy at equal acceptance rates. Tied scores stay together in confidence
+groups and receive proportional weight at an acceptance cutoff. Jev uses run 1.
+A limited dataset spot check and its unresolved findings appear in the methods.
+
+Run the offline checks with `python3 -m unittest test_run test_evaluate`.

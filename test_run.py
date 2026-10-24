@@ -93,5 +93,75 @@ class FreeProviderTests(unittest.TestCase):
             run.deployment("openrouter:nvidia/nemotron-3-ultra-550b-a55b")
 
 
+class ParallelRunnerTests(unittest.TestCase):
+    def test_parallel_resume_preserves_successes(self):
+        import tempfile
+        import threading
+        from pathlib import Path
+        barrier = threading.Barrier(3)
+        questions = {str(i): QUESTION for i in range(7)}
+        keys = {qid: {"correct_option": "B"} for qid in questions}
+        config = {"question_ids": list(questions), "deployments": [{"provider": "openai", "model": "test"}]}
+        calls = []
+        def respond(target, question, key):
+            calls.append(1)
+            barrier.wait(timeout=3)
+            return {"answer": "B", "confidence": 0.8}
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            previous = {"question_id": "0", "provider": "openai", "model_requested": "test", "status": "ok"}
+            (output / "results.jsonl").write_text(run.json.dumps(previous) + "\n")
+            with patch.object(run, "api_keys_for", return_value={"openai": "test"}), patch.object(run, "call_model", side_effect=respond):
+                self.assertEqual(run.run_questions(output, config, questions, keys, 3), 0)
+                self.assertEqual(run.run_questions(output, config, questions, keys, 3), 0)
+            rows = run.read_jsonl(output / "results.jsonl")
+            self.assertEqual(len(rows), 7)
+            self.assertEqual(len(calls), 6)
+            self.assertEqual(len({row["question_id"] for row in rows}), 7)
+            self.assertEqual(rows[0], previous)
+
+    def test_stop_request_saves_active_answers_without_scheduling_more(self):
+        import tempfile
+        import threading
+        from pathlib import Path
+        stop = threading.Event()
+        questions = {str(i): QUESTION for i in range(8)}
+        keys = {qid: {"correct_option": "B"} for qid in questions}
+        config = {"question_ids": list(questions), "deployments": [{"provider": "openai", "model": "test"}]}
+        barrier = threading.Barrier(2)
+        def respond(*args):
+            barrier.wait(timeout=3)
+            stop.set()
+            return {"answer": "B", "confidence": 0.8}
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            with patch.object(run, "api_keys_for", return_value={"openai": "test"}), patch.object(run, "call_model", side_effect=respond):
+                self.assertEqual(run.execute_questions(output, config, questions, keys, 2, stop), 6)
+            self.assertEqual(len(run.read_jsonl(output / "results.jsonl")), 2)
+
+    def test_fatal_failure_drains_inflight_and_stops_scheduling(self):
+        import tempfile
+        import threading
+        from pathlib import Path
+        barrier = threading.Barrier(2)
+        questions = {str(i): dict(QUESTION, id=str(i)) for i in range(8)}
+        keys = {qid: {"correct_option": "B"} for qid in questions}
+        config = {"question_ids": list(questions), "deployments": [{"provider": "openai", "model": "test"}]}
+        def respond(target, question, key):
+            barrier.wait(timeout=3)
+            if question["id"] == "0":
+                raise run.APIRequestError("quota exhausted")
+            run.time.sleep(0.05)
+            return {"answer": "B", "confidence": 0.8}
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            with patch.object(run, "api_keys_for", return_value={"openai": "test"}), patch.object(run, "call_model", side_effect=respond):
+                with self.assertRaisesRegex(ValueError, "in-flight results saved"):
+                    run.run_questions(output, config, questions, keys, 2)
+            rows = run.read_jsonl(output / "results.jsonl")
+            self.assertEqual(len(rows), 2)
+            self.assertEqual({row["status"] for row in rows}, {"ok", "error"})
+
+
 if __name__ == "__main__":
     unittest.main()

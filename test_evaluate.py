@@ -1,0 +1,56 @@
+"""Statistical checks using small, independently calculable examples."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+import evaluate as ev
+
+
+class EvaluationTests(unittest.TestCase):
+    def test_perfect_predictions(self):
+        m = ev.metrics([(0,0),(0,0),(1,1),(1,1)])
+        self.assertEqual(m['brier'],0)
+        self.assertEqual(m['auc'],1)
+        self.assertEqual(m['ece']['10'],0)
+        self.assertEqual(m['bins']['10'][-1]['n'],2)
+
+    def test_constant_probability_and_boundary_ties(self):
+        rows = [(.5,0),(.5,0),(.5,1),(.5,1)]
+        m = ev.metrics(rows)
+        self.assertEqual(m['brier'],.25)
+        self.assertEqual(m['auc'],.5)
+        self.assertEqual(m['ece']['10'],0)
+        self.assertEqual(m['coverage'],[.5]*100)
+        self.assertEqual(len(m['bins']['equal']),1)
+        self.assertEqual(m['bins']['10'][5]['n'],4)
+
+    def test_auroc_ties_and_coverage_fraction(self):
+        rows = [(.8,1),(.8,0),(.2,0),(.1,1)]
+        self.assertEqual(ev.auc(rows),.375)
+        self.assertAlmostEqual(ev.coverage(rows)[74],1/3)
+        self.assertEqual(ev.coverage(list(reversed(rows))),ev.coverage(rows))
+
+    def test_wilson_nonzero_uncertainty_at_extremes(self):
+        low,high=ev.wilson(10,10)
+        self.assertGreater(low,.7)
+        self.assertLess(low,.8)
+        self.assertAlmostEqual(high,1)
+
+    def test_snapshot_ignores_only_unfinished_tail(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/'results.jsonl'
+            p.write_bytes(b'{"a":1}\n{"a":')
+            self.assertEqual(ev.snapshot(p),[{'a':1}])
+            p.write_bytes(b'{oops}\n')
+            with self.assertRaises(json.JSONDecodeError):
+                ev.snapshot(p)
+
+    def test_paired_bootstrap_same_predictions(self):
+        rows=[(.9,1),(.7,0),(.4,1)]
+        gaps,pairs=ev.bootstrap([rows,rows],repeats=100)
+        self.assertEqual(gaps[0],gaps[1])
+        self.assertEqual(pairs[0]['interval'],[0,0])
+
+
+if __name__=='__main__':
+    unittest.main()
