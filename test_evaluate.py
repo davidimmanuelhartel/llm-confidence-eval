@@ -30,6 +30,18 @@ class EvaluationTests(unittest.TestCase):
         self.assertAlmostEqual(ev.coverage(rows)[74],1/3)
         self.assertEqual(ev.coverage(list(reversed(rows))),ev.coverage(rows))
 
+    def test_confidence_cutoffs_include_ties_and_handle_empty_selection(self):
+        points = ev.confidence_cutoffs([(.5,0),(.8,1),(.8,0),(.99,1)])
+        self.assertEqual(points[0]['n'],4)
+        self.assertEqual(points[80]['n'],3)
+        self.assertAlmostEqual(points[80]['accuracy'],2/3)
+        self.assertEqual(points[80]['retained'],.75)
+        self.assertEqual(points[81]['n'],1)
+        self.assertEqual(points[100]['n'],0)
+        self.assertIsNone(points[100]['accuracy'])
+        self.assertEqual(points[100]['interval'],[None,None])
+        self.assertEqual(ev.confidence_cutoffs([(1,1)])[100]['accuracy'],1)
+
     def test_wilson_nonzero_uncertainty_at_extremes(self):
         low,high=ev.wilson(10,10)
         self.assertGreater(low,.7)

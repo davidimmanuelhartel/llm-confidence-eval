@@ -98,6 +98,19 @@ def coverage(rows):
     return result
 
 
+def confidence_cutoffs(rows):
+    result = []
+    for percent in range(101):
+        selected = [(p,y) for p,y in rows if p >= percent/100]
+        n = len(selected)
+        correct = sum(y for p,y in selected)
+        result.append(dict(cutoff=percent/100, n=n, retained=n/len(rows),
+                           accuracy=correct/n if n else None,
+                           confidence=sum(p for p,y in selected)/n if n else None,
+                           interval=wilson(correct,n)))
+    return result
+
+
 def metrics(rows):
     n = len(rows)
     if not n:
@@ -110,7 +123,7 @@ def metrics(rows):
                 brier=sum((p-y)**2 for p,y in rows)/n, auc=auc(rows),
                 baseline_brier=accuracy*(1-accuracy), bins=binned,
                 ece={mode: sum(b['n']*abs(b['confidence']-b['accuracy']) for b in bins if b['n'])/n
-                     for mode,bins in binned.items()}, coverage=coverage(rows))
+                     for mode,bins in binned.items()}, coverage=coverage(rows), cutoffs=confidence_cutoffs(rows))
 
 
 def bootstrap(all_rows, repeats=1000):

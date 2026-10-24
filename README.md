@@ -105,9 +105,9 @@ The three source runs are configured in `evaluate.py` under `RUNS`.
 
 The report compares only questions successfully answered by all three systems,
 with pending and failed counts shown separately. It includes 95% accuracy
-intervals, paired bootstrap intervals, 10%/20%/similar-size confidence groups,
-and accuracy at equal acceptance rates. Tied scores stay together in confidence
-groups and receive proportional weight at an acceptance cutoff. Jev uses run 1.
+intervals, paired bootstrap intervals, fixed 10% confidence groups, confidence-distribution histograms,
+and accuracy at a selected minimum confidence. The cutoff includes tied scores
+and shows retained counts, share, and accuracy uncertainty. Jev uses run 1.
 A limited dataset spot check and its unresolved findings appear in the methods.
 
 Run the offline checks with `python3 -m unittest test_run test_evaluate`.
