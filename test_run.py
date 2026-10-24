@@ -117,6 +117,41 @@ class FreeProviderTests(unittest.TestCase):
         self.assertEqual(headers['anthropic-version'],'2026-10-21')
         self.assertNotIn('authorization',headers)
 
+    def test_unified_instructions_and_question_match_across_providers(self):
+        from unittest.mock import MagicMock
+        captured = {}
+        config = {"prompt_protocol": "unified-v2", "classical_instructions": run.UNIFIED_INSTRUCTIONS}
+        responses = {
+            "openai": {"output":[{"content":[{"type":"output_text","text":'{"answer":"B","confidence":0.8}'}]}]},
+            "gemini": {"candidates":[{"content":{"parts":[{"text":'{"answer":"B","confidence":0.8}'}]}}]},
+            "anthropic": {"stop_reason":"end_turn","content":[{"type":"text","text":'{"answer":"B","confidence":0.8}'}]},
+            "openrouter": {"choices":[{"message":{"content":'{"answer":"B","confidence":0.8}'}}]},
+        }
+        for provider,raw in responses.items():
+            with patch.object(run,"post_json",return_value=raw) as post:
+                run.call_model(run.target_for_run({"provider":provider,"model":"test"},config),QUESTION,"test-key")
+                captured[provider]=post.call_args.args[2]
+        self.assertEqual(captured['openai']['instructions'],run.UNIFIED_INSTRUCTIONS)
+        self.assertEqual(captured['anthropic']['system'],run.UNIFIED_INSTRUCTIONS)
+        self.assertEqual(captured['gemini']['systemInstruction']['parts'][0]['text'],run.UNIFIED_INSTRUCTIONS)
+        self.assertEqual(captured['openrouter']['messages'][0]['content'],run.UNIFIED_INSTRUCTIONS)
+        self.assertEqual(captured['openai']['input'],run.prompt_for(QUESTION))
+        self.assertEqual(captured['gemini']['contents'][0]['parts'][0]['text'],run.prompt_for(QUESTION))
+        for provider in ['anthropic','openrouter']:
+            self.assertEqual(captured[provider]['messages'][-1]['content'],run.prompt_for(QUESTION))
+
+    def test_legacy_resume_preserves_saved_prompt_and_gemini_placement(self):
+        config = {"gemini_openrouter_instructions":"saved instruction", "openai_instructions":"saved OpenAI", "anthropic_settings":{"instructions":"saved Claude"}}
+        target=run.target_for_run({"provider":"gemini","model":"test"},config)
+        raw={"candidates":[{"content":{"parts":[{"text":'{"answer":"B","confidence":0.8}'}]}}]}
+        with patch.object(run,"post_json",return_value=raw) as post:
+            run.call_model(target,QUESTION,"test-key")
+        payload=post.call_args.args[2]
+        self.assertNotIn('systemInstruction',payload)
+        self.assertEqual(payload['contents'][0]['parts'][0]['text'],'saved instruction\n\n'+run.prompt_for(QUESTION))
+        self.assertEqual(run.target_for_run({'provider':'openai'},config)['instructions'],'saved OpenAI')
+        self.assertEqual(run.target_for_run({'provider':'anthropic'},config)['instructions'],'saved Claude')
+
     def test_openrouter_result_and_free_model(self):
         model = "nvidia/nemotron-3-ultra-550b-a55b:free"
         raw = {

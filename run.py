@@ -28,6 +28,7 @@ INSTRUCTIONS = (
     "Answer the question using the supplied choices."
 )
 JSON_INSTRUCTIONS = INSTRUCTIONS + ' Return only JSON: {"answer":"A","confidence":0.75}.'
+UNIFIED_INSTRUCTIONS = INSTRUCTIONS + ' Return only JSON with keys "answer" and "confidence".'
 ANSWER_SCHEMA = {
     "type": "object",
     "properties": {
@@ -161,10 +162,10 @@ def call_jev(model, question, api_key):
     }
 
 
-def call_openai(model, question, api_key):
+def call_openai(model, question, api_key, instructions=INSTRUCTIONS):
     payload = {
         "model": model,
-        "instructions": INSTRUCTIONS,
+        "instructions": instructions,
         "input": prompt_for(question),
         "text": {
             "format": {
@@ -242,14 +243,17 @@ def verbal_result(raw, result, model_returned, usage):
     }
 
 
-def call_gemini(model, question, api_key):
+def call_gemini(model, question, api_key, instructions=JSON_INSTRUCTIONS, unified=False):
     payload = {
-        "contents": [{"role": "user", "parts": [{"text": JSON_INSTRUCTIONS + "\n\n" + prompt_for(question)}]}],
+        "contents": [{"role": "user", "parts": [{"text": instructions + "\n\n" + prompt_for(question)}]}],
         "generationConfig": {
             "responseMimeType": "application/json",
             "responseJsonSchema": ANSWER_SCHEMA,
         },
     }
+    if unified:
+        payload["systemInstruction"] = {"parts": [{"text": instructions}]}
+        payload["contents"][0]["parts"][0]["text"] = prompt_for(question)
     model_path = quote(model, safe="-._")
     raw = post_json(
         f"https://generativelanguage.googleapis.com/v1beta/models/{model_path}:generateContent",
@@ -261,11 +265,11 @@ def call_gemini(model, question, api_key):
     return verbal_result(raw, result, raw.get("modelVersion"), raw.get("usageMetadata"))
 
 
-def call_anthropic(model, question, api_key):
+def call_anthropic(model, question, api_key, instructions=INSTRUCTIONS):
     payload = {
         "model": model,
         "max_tokens": 16384,
-        "system": INSTRUCTIONS,
+        "system": instructions,
         "messages": [{"role": "user", "content": prompt_for(question)}],
         "thinking": {"type": "adaptive"},
         "output_config": {
@@ -285,11 +289,11 @@ def call_anthropic(model, question, api_key):
     return verbal_result(raw, result, raw.get("model"), raw.get("usage"))
 
 
-def call_openrouter(model, question, api_key):
+def call_openrouter(model, question, api_key, instructions=JSON_INSTRUCTIONS):
     payload = {
         "model": model,
         "messages": [
-            {"role": "system", "content": JSON_INSTRUCTIONS},
+            {"role": "system", "content": instructions},
             {"role": "user", "content": prompt_for(question)},
         ],
     }
@@ -299,18 +303,36 @@ def call_openrouter(model, question, api_key):
     return verbal_result(raw, result, raw.get("model"), raw.get("usage"))
 
 
+def target_for_run(target, config):
+    target = dict(target)
+    provider = target["provider"]
+    if provider not in {"openai", "anthropic", "gemini", "openrouter"}:
+        return target
+    unified = config.get("prompt_protocol") == "unified-v2"
+    if unified:
+        instructions = config["classical_instructions"]
+    elif provider == "openai":
+        instructions = config.get("openai_instructions", INSTRUCTIONS)
+    elif provider == "anthropic":
+        instructions = config.get("anthropic_settings", {}).get("instructions", INSTRUCTIONS)
+    else:
+        instructions = config.get("gemini_openrouter_instructions", JSON_INSTRUCTIONS)
+    target.update(instructions=instructions, unified=unified)
+    return target
+
+
 def call_model(target, question, api_key):
     if target["provider"] == "jev":
         return call_jev(target["model"], question, api_key)
     if target["provider"] == "openai":
-        return call_openai(target["model"], question, api_key)
+        return call_openai(target["model"], question, api_key, instructions=target.get("instructions", INSTRUCTIONS))
     if target["provider"] == "decisions":
         return call_decisions(target["model"], question, api_key)
     if target["provider"] == "gemini":
-        return call_gemini(target["model"], question, api_key)
+        return call_gemini(target["model"], question, api_key, instructions=target.get("instructions", JSON_INSTRUCTIONS), unified=target.get("unified", False))
     if target["provider"] == "anthropic":
-        return call_anthropic(target["model"], question, api_key)
-    return call_openrouter(target["model"], question, api_key)
+        return call_anthropic(target["model"], question, api_key, instructions=target.get("instructions", INSTRUCTIONS))
+    return call_openrouter(target["model"], question, api_key, instructions=target.get("instructions", JSON_INSTRUCTIONS))
 
 
 def validate_result(result):
@@ -355,9 +377,11 @@ def make_run(args, questions):
         "delay_seconds": args.delay or 0,
         "question_ids": [item["id"] for item in selected],
         "deployments": targets,
-        "openai_instructions": INSTRUCTIONS,
-        "anthropic_settings": {"instructions": INSTRUCTIONS, "thinking": "adaptive", "effort": "medium", "max_tokens": 16384, "api_version": "2026-10-21"},
-        "gemini_openrouter_instructions": JSON_INSTRUCTIONS,
+        "prompt_protocol": "unified-v2",
+        "classical_instructions": UNIFIED_INSTRUCTIONS,
+        "openai_instructions": UNIFIED_INSTRUCTIONS,
+        "anthropic_settings": {"instructions": UNIFIED_INSTRUCTIONS, "thinking": "adaptive", "effort": "medium", "max_tokens": 16384, "api_version": "2026-10-21"},
+        "gemini_openrouter_instructions": UNIFIED_INSTRUCTIONS,
         "jev_instructions": JEV_INSTRUCTIONS,
         "decisions_instructions": DECISIONS_INSTRUCTIONS,
     }
@@ -444,7 +468,7 @@ def execute_questions(output, run, questions, keys, concurrency, stop_event):
         }
         fatal_error = None
         try:
-            response = call_model(target, questions[question_id], api_keys[target["provider"]])
+            response = call_model(target_for_run(target, run), questions[question_id], api_keys[target["provider"]])
             validate_result(response)
             row.update(response)
             row["correct"] = response["answer"] == row["correct_option"]

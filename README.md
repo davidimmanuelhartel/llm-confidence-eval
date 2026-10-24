@@ -128,3 +128,19 @@ for the answer and stated confidence. Settings: adaptive thinking, medium effort
 These settings are recorded in `run.json`; returned model ID and usage are saved
 with each answer. Truncated and refused responses are recorded as errors.
 Resume the output directory after interruption; completed answers are skipped.
+
+### Shared instructions for new runs
+
+New runs record `prompt_protocol: unified-v2`. OpenAI, Gemini, Claude and
+OpenRouter receive the same instruction text in the provider's system/instructions
+field, and the same question and A–D choices in the user input:
+
+```text
+Choose exactly one answer, A, B, C, or D. Report your probability from 0 to 1 that your selected answer is correct. Answer the question using the supplied choices. Return only JSON with keys "answer" and "confidence".
+```
+
+The instruction avoids an example answer or confidence value. Providers still use
+their own API formatting mechanisms. Jev and Decisions keep their choice API
+instructions. Existing run directories preserve the original saved instructions
+and Gemini's original combined user-message format when resumed. Compare new
+protocol runs separately from the existing report; do not pool their results.

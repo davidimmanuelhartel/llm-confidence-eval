@@ -12,7 +12,8 @@
 <div class="intro">
 <p><b>Two kinds of confidence.</b> System-1 / decision APIs (Jev and OpenAI Decisions) return choice probabilities; we use the chosen answer’s probability. Classical LLMs are asked to state their confidence alongside the answer—for example, “B, 80% sure.”</p>
 <p><b>The questions.</b> <a href="https://openai.com/index/introducing-simpleqa/">SimpleQA</a> was designed to trip up frontier models, giving us both correct and incorrect answers to test confidence against. We kept all 4,326 original questions and answer keys, added three automatically generated alternatives, and shuffled the choices to create a multiple-choice version.</p>
-<details class="prompts"><summary>Exact prompts used</summary>
+<p class="small"><b>Comparison note:</b> These runs use slightly different instructions: Gemini receives an extra JSON example and a combined user prompt; OpenAI and Claude use separate instructions and question fields. This may influence confidence scores. New runs use a shared prompt protocol and should be analysed separately.</p>
+<details class="prompts"><summary>Exact prompts used in these runs</summary>
 <p><b>System-1 / decision APIs — Jev and OpenAI Decisions</b></p>
 <pre>Which choice correctly answers the question?</pre>
 <p>The question and choices A–D are supplied as structured fields.</p>
