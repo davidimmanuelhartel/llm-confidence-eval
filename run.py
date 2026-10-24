@@ -23,6 +23,12 @@ INSTRUCTIONS = (
 )
 JEV_INSTRUCTIONS = "Which choice correctly answers the question?"
 RETRYABLE = {429, 500, 502, 503, 504, 529}
+QUOTA_ERRORS = {
+    "credit_balance_exhausted",
+    "organization_usage_limit_exceeded",
+    "organization_spend_limit_exceeded",
+    "project_spend_limit_exceeded",
+}
 
 
 class APIRequestError(RuntimeError):
@@ -82,7 +88,14 @@ def post_json(url, api_key, payload):
                 return json.load(response)
         except urllib.error.HTTPError as error:
             message = error.read(1000).decode("utf-8", errors="replace")
-            if error.code not in RETRYABLE or attempt == 2:
+            try:
+                detail = json.loads(message).get("error", {})
+            except (ValueError, AttributeError):
+                detail = {}
+            if not isinstance(detail, dict):
+                detail = {}
+            quota_error = detail.get("code") in QUOTA_ERRORS or detail.get("type") == "insufficient_quota"
+            if error.code not in RETRYABLE or quota_error or attempt == 2:
                 raise APIRequestError(f"HTTP {error.code}: {message}") from error
         except urllib.error.URLError as error:
             if attempt == 2:
