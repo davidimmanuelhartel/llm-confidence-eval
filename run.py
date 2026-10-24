@@ -33,6 +33,20 @@ def utc_now():
     return dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
 
 
+def load_local_keys():
+    path = ROOT / ".env.local"
+    if not path.exists():
+        return
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        name, separator, value = line.partition("=")
+        name = name.strip()
+        if separator and name in {"TYPESAFE_API_KEY", "OPENAI_API_KEY"} and not os.getenv(name):
+            os.environ[name] = value.strip().strip('"').strip("'")
+
+
 def deployment(value):
     provider, separator, model = value.partition(":")
     if separator != ":" or provider not in {"jev", "openai"} or not model:
@@ -292,6 +306,7 @@ def main():
     args = parser.parse_args()
 
     try:
+        load_local_keys()
         questions_list = read_jsonl(QUESTIONS)
         questions = {item["id"]: item for item in questions_list}
         keys = {item["id"]: item for item in read_jsonl(KEYS)}
