@@ -17,6 +17,7 @@ RUNS = [
     ("Luna", "openai-gpt-6-luna-responses-full-2026-10-24", "Stated confidence"),
     ("Gemini 3.8 Flash", "gemini-3.8-flash-full-2026-10-24-234945", "Stated confidence"),
     ("GPT-6.1 Sol", "openai-gpt-6.1-sol-responses-full-2026-10-24-234356", "Stated confidence"),
+    ("Claude Sonnet 5.5", "claude-sonnet-5-5-full-2026-10-25", "Stated confidence"),
 ]
 
 
