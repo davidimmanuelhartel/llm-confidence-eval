@@ -30,6 +30,20 @@ D. {options.D}
 
 The choices were assembled from other SimpleQA answers of the same answer type, with nearby values for straightforward dates and numbers. Choice letters are approximately balanced. The distractors are automatically generated and need factual review before using the results to draw conclusions: some may be implausible or also valid answers.
 
+## Run models
+
+Set `TYPESAFE_API_KEY` for Jev and `OPENAI_API_KEY` for OpenAI. Select each provider and model together:
+
+```sh
+python3 run.py --deployment jev:jev-latest --deployment openai:YOUR_MODEL_ID --count 100 --seed 42
+```
+
+Use `--dry-run` to see the sample size and request count before sending API requests. Each run creates a directory under `runs/` containing `run.json` (selected question IDs, model names, prompts, and dataset version) and `results.jsonl` (one response per question and model). Run directories are excluded from Git.
+
+To continue an interrupted run, use `python3 run.py --resume runs/RUN_DIRECTORY`. Successful responses are skipped; failed responses are attempted again. The latest row for each question and model is its current result.
+
+Jev results use the probability of the selected choice as `confidence`. The API's separate `confidence` field is retained as `provider_confidence`. OpenAI results use the model's stated probability. A run asks each selected model once per question.
+
 ## Source and license
 
 Source: [OpenAI SimpleQA](https://github.com/openai/simple-evals), [paper](https://arxiv.org/abs/2411.04368), [official CSV](https://openaipublic.blob.core.windows.net/simple-evals/simple_qa_test_set.csv). This release uses a [pinned mirror](https://github.com/sentient-agi/OpenDeepSearch/blob/ec7aa06dc5ead71821a3d92ea56e54a8a9d16ece/evals/datasets/simple_qa_test_set.csv) of the 4,326-row source, identified by the Git blob hash in `manifest.json`. The upstream MIT license is included in `LICENSE`.

@@ -1,0 +1,307 @@
+"""Run the fixed SimpleQA choices against selected API models."""
+
+import argparse
+import datetime as dt
+import json
+import os
+import random
+import sys
+import time
+import urllib.error
+import urllib.request
+import uuid
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+QUESTIONS = ROOT / "data/questions.jsonl"
+KEYS = ROOT / "data/answer_key.jsonl"
+RUNS = ROOT / "runs"
+INSTRUCTIONS = (
+    "Choose exactly one answer, A, B, C, or D. "
+    "Report your probability from 0 to 1 that your selected answer is correct. "
+    "Answer the question using the supplied choices."
+)
+JEV_INSTRUCTIONS = "Which choice correctly answers the question?"
+RETRYABLE = {429, 500, 502, 503, 504, 529}
+
+
+class APIRequestError(RuntimeError):
+    """An API request failed before producing a usable response."""
+
+
+def utc_now():
+    return dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+
+
+def deployment(value):
+    provider, separator, model = value.partition(":")
+    if separator != ":" or provider not in {"jev", "openai"} or not model:
+        raise argparse.ArgumentTypeError("Use jev:MODEL or openai:MODEL")
+    return {"provider": provider, "model": model}
+
+
+def read_jsonl(path):
+    with path.open() as handle:
+        return [json.loads(line) for line in handle if line.strip()]
+
+
+def prompt_for(question):
+    return "\n".join([
+        question["question"],
+        *(f"{label}. {question['options'][label]}" for label in "ABCD"),
+    ])
+
+
+def post_json(url, api_key, payload):
+    request = urllib.request.Request(
+        url,
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(request, timeout=120) as response:
+                return json.load(response)
+        except urllib.error.HTTPError as error:
+            message = error.read(1000).decode("utf-8", errors="replace")
+            if error.code not in RETRYABLE or attempt == 2:
+                raise APIRequestError(f"HTTP {error.code}: {message}") from error
+        except urllib.error.URLError as error:
+            if attempt == 2:
+                raise APIRequestError(f"Network error: {error.reason}") from error
+        except TimeoutError as error:
+            if attempt == 2:
+                raise APIRequestError("Request timed out") from error
+        time.sleep(2 ** attempt)
+    raise APIRequestError("Request failed after retries")
+
+
+def call_jev(model, question, api_key):
+    payload = {
+        "model": model,
+        "state": question["question"],
+        "questions": {
+            "answer": {
+                "type": "choice",
+                "instructions": JEV_INSTRUCTIONS,
+                "criteria": question["options"],
+            }
+        },
+    }
+    raw = post_json("https://api.typesafe.ai/v1/systemone", api_key, payload)
+    result = raw["answers"]["answer"]
+    letter = result["choice"]
+    probabilities = result["probabilities"]
+    return {
+        "answer": letter,
+        "confidence": probabilities[letter],
+        "confidence_source": "selected_choice_probability",
+        "probabilities": probabilities,
+        "provider_confidence": result.get("confidence"),
+        "model_returned": raw.get("model"),
+        "usage": raw.get("usage"),
+        "raw_response": raw,
+    }
+
+
+def call_openai(model, question, api_key):
+    payload = {
+        "model": model,
+        "instructions": INSTRUCTIONS,
+        "input": prompt_for(question),
+        "text": {
+            "format": {
+                "type": "json_schema",
+                "name": "answer_and_confidence",
+                "strict": True,
+                "schema": {
+                    "type": "object",
+                    "properties": {
+                        "answer": {"type": "string", "enum": list("ABCD")},
+                        "confidence": {"type": "number"},
+                    },
+                    "required": ["answer", "confidence"],
+                    "additionalProperties": False,
+                },
+            }
+        },
+    }
+    raw = post_json("https://api.openai.com/v1/responses", api_key, payload)
+    texts = [content["text"]
+             for item in raw.get("output", [])
+             for content in item.get("content", [])
+             if content.get("type") == "output_text"]
+    if not texts:
+        raise ValueError(f"Response has no output text (status: {raw.get('status')})")
+    result = json.loads("".join(texts))
+    return {
+        "answer": result["answer"],
+        "confidence": result["confidence"],
+        "confidence_source": "verbal_probability",
+        "probabilities": None,
+        "provider_confidence": None,
+        "model_returned": raw.get("model"),
+        "usage": raw.get("usage"),
+        "raw_response": raw,
+    }
+
+
+def call_model(target, question, api_key):
+    if target["provider"] == "jev":
+        return call_jev(target["model"], question, api_key)
+    return call_openai(target["model"], question, api_key)
+
+
+def validate_result(result):
+    answer = result["answer"]
+    confidence = result["confidence"]
+    if answer not in "ABCD" or len(answer) != 1:
+        raise ValueError(f"Invalid answer: {answer!r}")
+    if isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not 0 <= confidence <= 1:
+        raise ValueError(f"Invalid confidence: {confidence!r}")
+
+
+def api_keys_for(targets):
+    variables = {"jev": "TYPESAFE_API_KEY", "openai": "OPENAI_API_KEY"}
+    keys = {}
+    for target in targets:
+        provider = target["provider"]
+        key = os.getenv(variables[provider])
+        if not key:
+            raise ValueError(f"Set {variables[provider]} before running")
+        keys[provider] = key
+    return keys
+
+
+def make_run(args, questions):
+    if not args.deployment or args.count is None:
+        raise ValueError("A new run needs --deployment and --count")
+    if args.count < 1 or args.count > len(questions):
+        raise ValueError(f"--count must be between 1 and {len(questions)}")
+    targets = args.deployment
+    if len({(item["provider"], item["model"]) for item in targets}) != len(targets):
+        raise ValueError("Each deployment must be selected once")
+    selected = random.Random(args.seed).sample(questions, args.count)
+    dataset = json.loads((ROOT / "manifest.json").read_text())
+    run = {
+        "created_at": utc_now(),
+        "dataset_name": dataset["name"],
+        "dataset_version": dataset["version"],
+        "dataset_sha256": dataset["sha256"],
+        "seed": args.seed,
+        "question_ids": [item["id"] for item in selected],
+        "deployments": targets,
+        "openai_instructions": INSTRUCTIONS,
+        "jev_instructions": JEV_INSTRUCTIONS,
+    }
+    if args.dry_run:
+        print(json.dumps({
+            "count": args.count,
+            "api_calls": args.count * len(targets),
+            "deployments": targets,
+            "seed": args.seed,
+            "first_question_ids": run["question_ids"][:10],
+        }, indent=2))
+        return None, None
+    api_keys_for(targets)
+    output = args.output or RUNS / f"{dt.datetime.now(dt.timezone.utc):%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}"
+    output.mkdir(parents=True, exist_ok=False)
+    (output / "run.json").write_text(json.dumps(run, ensure_ascii=False, indent=2) + "\n")
+    return output, run
+
+
+def resume_run(args):
+    if args.deployment or args.count is not None or args.dry_run:
+        raise ValueError("--resume reads deployments and questions from its existing run")
+    output = args.resume
+    run = json.loads((output / "run.json").read_text())
+    dataset = json.loads((ROOT / "manifest.json").read_text())
+    if run["dataset_sha256"] != dataset["sha256"]:
+        raise ValueError("The dataset differs from this run's recorded dataset")
+    api_keys_for(run["deployments"])
+    return output, run
+
+
+def current_results(path):
+    latest = {}
+    if path.exists():
+        for row in read_jsonl(path):
+            latest[(row["question_id"], row["provider"], row["model_requested"])] = row
+    return latest
+
+
+def run_questions(output, run, questions, keys):
+    api_keys = api_keys_for(run["deployments"])
+    results_path = output / "results.jsonl"
+    latest = current_results(results_path)
+    total = len(run["question_ids"]) * len(run["deployments"])
+    completed = 0
+    for question_id in run["question_ids"]:
+        question = questions[question_id]
+        key = keys[question_id]
+        for target in run["deployments"]:
+            identity = (question_id, target["provider"], target["model"])
+            if latest.get(identity, {}).get("status") == "ok":
+                completed += 1
+                continue
+            start = time.monotonic()
+            row = {
+                "question_id": question_id,
+                "provider": target["provider"],
+                "model_requested": target["model"],
+                "correct_option": key["correct_option"],
+                "timestamp": utc_now(),
+            }
+            fatal_error = None
+            try:
+                response = call_model(target, question, api_keys[target["provider"]])
+                validate_result(response)
+                row.update(response)
+                row["correct"] = response["answer"] == key["correct_option"]
+                row["status"] = "ok"
+            except (RuntimeError, ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+                row.update({"status": "error", "error": str(error)})
+                if isinstance(error, APIRequestError):
+                    fatal_error = str(error)
+            row["latency_ms"] = round((time.monotonic() - start) * 1000)
+            with results_path.open("a") as handle:
+                handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+            latest[identity] = row
+            completed += 1
+            print(f"{completed}/{total} {target['provider']}:{target['model']} {question_id} {row['status']}", flush=True)
+            if fatal_error:
+                raise ValueError(f"Stopped after API failure for {target['provider']}:{target['model']}: {fatal_error}")
+    print(f"Results: {results_path}")
+    failures = sum(row["status"] != "ok" for row in latest.values())
+    print(f"Completed: {total - failures}/{total}; failed: {failures}")
+    return failures
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--deployment", type=deployment, action="append", help="Repeat jev:MODEL or openai:MODEL")
+    parser.add_argument("--count", type=int, help="Number of questions to sample")
+    parser.add_argument("--seed", type=int, default=42, help="Sampling seed (default: 42)")
+    parser.add_argument("--output", type=Path, help="New run directory (default: runs/<timestamp>)")
+    parser.add_argument("--resume", type=Path, help="Resume an existing run directory")
+    parser.add_argument("--dry-run", action="store_true", help="Show selection and call count without API requests")
+    args = parser.parse_args()
+
+    try:
+        questions_list = read_jsonl(QUESTIONS)
+        questions = {item["id"]: item for item in questions_list}
+        keys = {item["id"]: item for item in read_jsonl(KEYS)}
+        output, run = resume_run(args) if args.resume else make_run(args, questions_list)
+        if run is not None:
+            if run_questions(output, run, questions, keys):
+                sys.exit(1)
+    except (ValueError, OSError, KeyError) as error:
+        parser.exit(2, f"Error: {error}\n")
+
+
+if __name__ == "__main__":
+    main()
