@@ -52,6 +52,8 @@ Use `--dry-run` to see the sample size and request count before sending API requ
 
 To continue an interrupted run, use `python3 run.py --resume runs/RUN_DIRECTORY`. Successful responses are skipped; failed responses are attempted again. The latest row for each question and model is its current result.
 
+For a large free-tier run, `--delay 3` spaces requests by at least three seconds after each response. The delay is saved in `run.json` and reused on resume. Gemini's per-project minute and day limits are visible in [Google AI Studio](https://aistudio.google.com/usage?tab=rate-limit); a run can be resumed after a daily limit resets.
+
 Jev results use the probability of the selected choice as `confidence`. The API's separate `confidence` field is retained as `provider_confidence`. OpenAI, Gemini, and OpenRouter results use the model's stated probability. A run asks each selected model once per question. The response records the returned model ID and full API response for later inspection.
 
 ## Source and license

@@ -268,6 +268,8 @@ def make_run(args, questions):
         raise ValueError("A new run needs --deployment and --count")
     if args.count < 1 or args.count > len(questions):
         raise ValueError(f"--count must be between 1 and {len(questions)}")
+    if args.delay is not None and args.delay < 0:
+        raise ValueError("--delay must be nonnegative")
     targets = args.deployment
     if len({(item["provider"], item["model"]) for item in targets}) != len(targets):
         raise ValueError("Each deployment must be selected once")
@@ -279,6 +281,7 @@ def make_run(args, questions):
         "dataset_version": dataset["version"],
         "dataset_sha256": dataset["sha256"],
         "seed": args.seed,
+        "delay_seconds": args.delay or 0,
         "question_ids": [item["id"] for item in selected],
         "deployments": targets,
         "openai_instructions": INSTRUCTIONS,
@@ -291,6 +294,7 @@ def make_run(args, questions):
             "api_calls": args.count * len(targets),
             "deployments": targets,
             "seed": args.seed,
+            "delay_seconds": run["delay_seconds"],
             "first_question_ids": run["question_ids"][:10],
         }, indent=2))
         return None, None
@@ -302,7 +306,7 @@ def make_run(args, questions):
 
 
 def resume_run(args):
-    if args.deployment or args.count is not None or args.dry_run:
+    if args.deployment or args.count is not None or args.dry_run or args.delay is not None:
         raise ValueError("--resume reads deployments and questions from its existing run")
     output = args.resume
     run = json.loads((output / "run.json").read_text())
@@ -327,6 +331,7 @@ def run_questions(output, run, questions, keys):
     latest = current_results(results_path)
     total = len(run["question_ids"]) * len(run["deployments"])
     completed = 0
+    last_request_end = None
     for question_id in run["question_ids"]:
         question = questions[question_id]
         key = keys[question_id]
@@ -335,6 +340,10 @@ def run_questions(output, run, questions, keys):
             if latest.get(identity, {}).get("status") == "ok":
                 completed += 1
                 continue
+            if last_request_end is not None:
+                remaining = run.get("delay_seconds", 0) - (time.monotonic() - last_request_end)
+                if remaining > 0:
+                    time.sleep(remaining)
             start = time.monotonic()
             row = {
                 "question_id": question_id,
@@ -358,6 +367,7 @@ def run_questions(output, run, questions, keys):
             with results_path.open("a") as handle:
                 handle.write(json.dumps(row, ensure_ascii=False) + "\n")
             latest[identity] = row
+            last_request_end = time.monotonic()
             completed += 1
             print(f"{completed}/{total} {target['provider']}:{target['model']} {question_id} {row['status']}", flush=True)
             if fatal_error:
@@ -373,6 +383,7 @@ def main():
     parser.add_argument("--deployment", type=deployment, action="append", help="Repeat jev:MODEL, openai:MODEL, gemini:MODEL, or openrouter:MODEL")
     parser.add_argument("--count", type=int, help="Number of questions to sample")
     parser.add_argument("--seed", type=int, default=42, help="Sampling seed (default: 42)")
+    parser.add_argument("--delay", type=float, help="Minimum seconds between requests, recorded in the run")
     parser.add_argument("--output", type=Path, help="New run directory (default: runs/<timestamp>)")
     parser.add_argument("--resume", type=Path, help="Resume an existing run directory")
     parser.add_argument("--dry-run", action="store_true", help="Show selection and call count without API requests")
