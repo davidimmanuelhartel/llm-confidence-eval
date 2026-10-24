@@ -42,6 +42,21 @@ class EvaluationTests(unittest.TestCase):
         self.assertEqual(points[100]['interval'],[None,None])
         self.assertEqual(ev.confidence_cutoffs([(1,1)])[100]['accuracy'],1)
 
+    def test_sliding_windows_boundaries_and_five_percent_bins(self):
+        rows=[(.8,1),(.85,0),(.9,1),(1,1)]
+        windows=ev.confidence_windows(rows)
+        self.assertEqual(len(windows),91)
+        self.assertEqual(windows[80]['n'],2)
+        self.assertEqual(windows[81]['n'],2)
+        self.assertEqual(windows[90]['n'],2)
+        self.assertEqual(windows[0]['n'],0)
+        self.assertIsNone(windows[0]['accuracy'])
+        bins=ev.groups(rows,'5')
+        self.assertEqual(len(bins),20)
+        self.assertEqual(sum(b['n'] for b in bins),4)
+        self.assertEqual(bins[16]['n'],1)
+        self.assertEqual(bins[-1]['n'],1)
+
     def test_wilson_nonzero_uncertainty_at_extremes(self):
         low,high=ev.wilson(10,10)
         self.assertGreater(low,.7)

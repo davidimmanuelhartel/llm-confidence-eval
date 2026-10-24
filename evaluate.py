@@ -39,7 +39,7 @@ def wilson(correct, n):
 
 def groups(rows, mode):
     bins = []
-    if mode in ("10", "20"):
+    if mode in ("5", "10", "20"):
         width = int(mode) / 100
         for i in range(round(1/width)):
             selected = [(p,y) for p,y in rows if min(int(p/width + 1e-10), round(1/width)-1) == i]
@@ -113,19 +113,32 @@ def confidence_cutoffs(rows):
     return result
 
 
+def confidence_windows(rows):
+    windows = []
+    for start in range(91):
+        low, high = start/100, (start+10)/100
+        selected = [(p,y) for p,y in rows if low <= p and (p < high or (start == 90 and p == 1))]
+        n = len(selected)
+        correct = sum(y for p,y in selected)
+        windows.append(dict(low=low, high=high, n=n,
+                            confidence=sum(p for p,y in selected)/n if n else None,
+                            accuracy=correct/n if n else None, interval=wilson(correct,n)))
+    return windows
+
+
 def metrics(rows):
     n = len(rows)
     if not n:
         return None
     accuracy = sum(y for p,y in rows)/n
     confidence = sum(p for p,y in rows)/n
-    binned = {mode: groups(rows, mode) for mode in ("10", "20", "equal")}
+    binned = {mode: groups(rows, mode) for mode in ("5", "10", "20", "equal")}
     return dict(n=n, accuracy=accuracy, confidence=confidence, gap=confidence-accuracy,
                 accuracy_interval=wilson(sum(y for p,y in rows), n),
                 brier=sum((p-y)**2 for p,y in rows)/n, auc=auc(rows),
                 baseline_brier=accuracy*(1-accuracy), bins=binned,
                 ece={mode: sum(b['n']*abs(b['confidence']-b['accuracy']) for b in bins if b['n'])/n
-                     for mode,bins in binned.items()}, coverage=coverage(rows), cutoffs=confidence_cutoffs(rows))
+                     for mode,bins in binned.items()}, coverage=coverage(rows), cutoffs=confidence_cutoffs(rows), windows=confidence_windows(rows))
 
 
 def bootstrap(all_rows, repeats=1000):
