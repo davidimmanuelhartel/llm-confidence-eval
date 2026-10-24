@@ -2,6 +2,7 @@
 
 import argparse
 import datetime as dt
+import http.client
 import json
 import os
 import random
@@ -9,6 +10,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from urllib.parse import quote
 import uuid
 from pathlib import Path
 
@@ -21,6 +23,16 @@ INSTRUCTIONS = (
     "Report your probability from 0 to 1 that your selected answer is correct. "
     "Answer the question using the supplied choices."
 )
+JSON_INSTRUCTIONS = INSTRUCTIONS + ' Return only JSON: {"answer":"A","confidence":0.75}.'
+ANSWER_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "answer": {"type": "string", "enum": list("ABCD")},
+        "confidence": {"type": "number"},
+    },
+    "required": ["answer", "confidence"],
+    "additionalProperties": False,
+}
 JEV_INSTRUCTIONS = "Which choice correctly answers the question?"
 RETRYABLE = {429, 500, 502, 503, 504, 529}
 QUOTA_ERRORS = {
@@ -49,14 +61,16 @@ def load_local_keys():
                 continue
             name, separator, value = line.partition("=")
             name = name.strip()
-            if separator and name in {"TYPESAFE_API_KEY", "OPENAI_API_KEY"} and not os.getenv(name):
+            if separator and name in {"TYPESAFE_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY"} and not os.getenv(name):
                 os.environ[name] = value.strip().strip('"').strip("'")
 
 
 def deployment(value):
     provider, separator, model = value.partition(":")
-    if separator != ":" or provider not in {"jev", "openai"} or not model:
-        raise argparse.ArgumentTypeError("Use jev:MODEL or openai:MODEL")
+    if separator != ":" or provider not in {"jev", "openai", "gemini", "openrouter"} or not model:
+        raise argparse.ArgumentTypeError("Use jev:MODEL, openai:MODEL, gemini:MODEL, or openrouter:MODEL")
+    if provider == "openrouter" and not model.endswith(":free"):
+        raise argparse.ArgumentTypeError("OpenRouter models must use a specific :free model ID")
     return {"provider": provider, "model": model}
 
 
@@ -72,12 +86,13 @@ def prompt_for(question):
     ])
 
 
-def post_json(url, api_key, payload):
+def post_json(url, api_key, payload, *, key_header="Authorization"):
+    authorization = f"Bearer {api_key}" if key_header == "Authorization" else api_key
     request = urllib.request.Request(
         url,
         data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
         headers={
-            "Authorization": f"Bearer {api_key}",
+            key_header: authorization,
             "Content-Type": "application/json",
         },
         method="POST",
@@ -103,6 +118,9 @@ def post_json(url, api_key, payload):
         except TimeoutError as error:
             if attempt == 2:
                 raise APIRequestError("Request timed out") from error
+        except (http.client.RemoteDisconnected, ConnectionError) as error:
+            if attempt == 2:
+                raise APIRequestError(f"Connection error: {error}") from error
         time.sleep(2 ** attempt)
     raise APIRequestError("Request failed after retries")
 
@@ -145,15 +163,7 @@ def call_openai(model, question, api_key):
                 "type": "json_schema",
                 "name": "answer_and_confidence",
                 "strict": True,
-                "schema": {
-                    "type": "object",
-                    "properties": {
-                        "answer": {"type": "string", "enum": list("ABCD")},
-                        "confidence": {"type": "number"},
-                    },
-                    "required": ["answer", "confidence"],
-                    "additionalProperties": False,
-                },
+                "schema": ANSWER_SCHEMA,
             }
         },
     }
@@ -177,10 +187,59 @@ def call_openai(model, question, api_key):
     }
 
 
+def verbal_result(raw, result, model_returned, usage):
+    return {
+        "answer": result["answer"],
+        "confidence": result["confidence"],
+        "confidence_source": "verbal_probability",
+        "probabilities": None,
+        "provider_confidence": None,
+        "model_returned": model_returned,
+        "usage": usage,
+        "raw_response": raw,
+    }
+
+
+def call_gemini(model, question, api_key):
+    payload = {
+        "contents": [{"role": "user", "parts": [{"text": JSON_INSTRUCTIONS + "\n\n" + prompt_for(question)}]}],
+        "generationConfig": {
+            "responseMimeType": "application/json",
+            "responseJsonSchema": ANSWER_SCHEMA,
+        },
+    }
+    model_path = quote(model, safe="-._")
+    raw = post_json(
+        f"https://generativelanguage.googleapis.com/v1beta/models/{model_path}:generateContent",
+        api_key, payload, key_header="x-goog-api-key",
+    )
+    parts = raw["candidates"][0]["content"]["parts"]
+    result = json.loads("".join(part["text"] for part in parts if "text" in part))
+    return verbal_result(raw, result, raw.get("modelVersion"), raw.get("usageMetadata"))
+
+
+def call_openrouter(model, question, api_key):
+    payload = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": JSON_INSTRUCTIONS},
+            {"role": "user", "content": prompt_for(question)},
+        ],
+    }
+    raw = post_json("https://openrouter.ai/api/v1/chat/completions", api_key, payload)
+    content = raw["choices"][0]["message"]["content"]
+    result = json.loads(content)
+    return verbal_result(raw, result, raw.get("model"), raw.get("usage"))
+
+
 def call_model(target, question, api_key):
     if target["provider"] == "jev":
         return call_jev(target["model"], question, api_key)
-    return call_openai(target["model"], question, api_key)
+    if target["provider"] == "openai":
+        return call_openai(target["model"], question, api_key)
+    if target["provider"] == "gemini":
+        return call_gemini(target["model"], question, api_key)
+    return call_openrouter(target["model"], question, api_key)
 
 
 def validate_result(result):
@@ -193,7 +252,7 @@ def validate_result(result):
 
 
 def api_keys_for(targets):
-    variables = {"jev": "TYPESAFE_API_KEY", "openai": "OPENAI_API_KEY"}
+    variables = {"jev": "TYPESAFE_API_KEY", "openai": "OPENAI_API_KEY", "gemini": "GEMINI_API_KEY", "openrouter": "OPENROUTER_API_KEY"}
     keys = {}
     for target in targets:
         provider = target["provider"]
@@ -223,6 +282,7 @@ def make_run(args, questions):
         "question_ids": [item["id"] for item in selected],
         "deployments": targets,
         "openai_instructions": INSTRUCTIONS,
+        "gemini_openrouter_instructions": JSON_INSTRUCTIONS,
         "jev_instructions": JEV_INSTRUCTIONS,
     }
     if args.dry_run:
@@ -310,7 +370,7 @@ def run_questions(output, run, questions, keys):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--deployment", type=deployment, action="append", help="Repeat jev:MODEL or openai:MODEL")
+    parser.add_argument("--deployment", type=deployment, action="append", help="Repeat jev:MODEL, openai:MODEL, gemini:MODEL, or openrouter:MODEL")
     parser.add_argument("--count", type=int, help="Number of questions to sample")
     parser.add_argument("--seed", type=int, default=42, help="Sampling seed (default: 42)")
     parser.add_argument("--output", type=Path, help="New run directory (default: runs/<timestamp>)")

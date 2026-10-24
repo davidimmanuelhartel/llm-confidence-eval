@@ -32,17 +32,26 @@ The choices were assembled from other SimpleQA answers of the same answer type, 
 
 ## Run models
 
-Set `TYPESAFE_API_KEY` for Jev and `OPENAI_API_KEY` for OpenAI, either in the environment or in a local `api-keys.local` file with one `KEY=value` line per key. The local file is excluded from Git. Select each provider and model together:
+Set the key for each provider you use: `TYPESAFE_API_KEY` for Jev, `OPENAI_API_KEY` for OpenAI, `GEMINI_API_KEY` for Google Gemini, or `OPENROUTER_API_KEY` for OpenRouter. Put keys in the environment or in a local `api-keys.local` file with one `KEY=value` line per key. The local file is excluded from Git. Select each provider and model together:
 
 ```sh
 python3 run.py --deployment jev:jev-latest --deployment openai:YOUR_MODEL_ID --count 100 --seed 42
 ```
 
+Free tier examples (choose a separate `--output` directory for each run):
+
+```sh
+python3 run.py --deployment gemini:gemini-3.1-flash-lite --count 10 --seed 42 --output runs/gemini-flash-lite-pilot-10
+python3 run.py --deployment openrouter:nvidia/nemotron-3-ultra-550b-a55b:free --count 10 --seed 42 --output runs/nemotron-ultra-pilot-10
+```
+
+Create a [Gemini key in Google AI Studio](https://aistudio.google.com/apikey) or an [OpenRouter key](https://openrouter.ai/settings/keys). Check your project's [Gemini free tier limits](https://ai.google.dev/gemini-api/docs/rate-limits) before a large run. OpenRouter requires a specific `:free` model ID; its [free model list](https://openrouter.ai/collections/free-models) changes over time. The free OpenRouter account currently allows 50 requests per day, so a full dataset run needs multiple days. The runner stops on an API limit; resume the same directory when the quota resets.
+
 Use `--dry-run` to see the sample size and request count before sending API requests. Each run creates a directory under `runs/` containing `run.json` (selected question IDs, model names, prompts, and dataset version) and `results.jsonl` (one response per question and model). Run directories are excluded from Git.
 
 To continue an interrupted run, use `python3 run.py --resume runs/RUN_DIRECTORY`. Successful responses are skipped; failed responses are attempted again. The latest row for each question and model is its current result.
 
-Jev results use the probability of the selected choice as `confidence`. The API's separate `confidence` field is retained as `provider_confidence`. OpenAI results use the model's stated probability. A run asks each selected model once per question.
+Jev results use the probability of the selected choice as `confidence`. The API's separate `confidence` field is retained as `provider_confidence`. OpenAI, Gemini, and OpenRouter results use the model's stated probability. A run asks each selected model once per question. The response records the returned model ID and full API response for later inspection.
 
 ## Source and license
 
