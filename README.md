@@ -198,3 +198,7 @@ from scoring exact matches alone. It also compares shared graded question IDs.
 API errors and incomplete requests are counted separately. Ten questions are a
 smoke test, not enough for reliable calibration conclusions. The multiple-choice
 HTML report continues to use its existing runs.
+
+The report uses `gemini-3.8-flash-shared-prompt-2026-10-25-004309` as the
+primary Gemini 3.8 Flash run, matching the instruction text and question order
+of the OpenAI and Claude runs. The earlier Gemini run remains saved separately.

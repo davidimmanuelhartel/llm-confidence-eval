@@ -12,12 +12,12 @@
 <div class="intro">
 <p><b>Two kinds of confidence.</b> System-1 / decision APIs (Jev and OpenAI Decisions) return choice probabilities; we use the chosen answer’s probability. Classical LLMs are asked to state their confidence alongside the answer—for example, “B, 80% sure.”</p>
 <p><b>The questions.</b> <a href="https://openai.com/index/introducing-simpleqa/">SimpleQA</a> was designed to trip up frontier models, giving us both correct and incorrect answers to test confidence against. We kept all 4,326 original questions and answer keys, added three automatically generated alternatives, and shuffled the choices to create a multiple-choice version.</p>
-<p class="small"><b>Comparison note:</b> These runs use slightly different instructions: Gemini receives an extra JSON example and a combined user prompt; OpenAI and Claude use separate instructions and question fields. This may influence confidence scores. New runs use a shared prompt protocol and should be analysed separately.</p>
+<p class="small"><b>Shared prompt:</b> OpenAI, Gemini and Claude receive identical instruction text, with the question and choices supplied separately.</p>
 <details class="prompts"><summary>Exact prompts used in these runs</summary>
 <p><b>System-1 / decision APIs — Jev and OpenAI Decisions</b></p>
 <pre>Which choice correctly answers the question?</pre>
 <p>The question and choices A–D are supplied as structured fields.</p>
-<p><b>Classical LLMs — OpenAI and Claude Sonnet</b></p>
+<p><b>Classical LLMs — OpenAI, Gemini and Claude Sonnet</b></p>
 <pre>Choose exactly one answer, A, B, C, or D. Report your probability from 0 to 1 that your selected answer is correct. Answer the question using the supplied choices.</pre>
 <p>The question is supplied in this format; a structured response schema requests the answer and confidence:</p>
 <pre>{question}
@@ -26,8 +26,6 @@ B. {choice B}
 C. {choice C}
 D. {choice D}</pre>
 <p>Claude Sonnet uses adaptive thinking with medium effort and a 16,384-token output limit, including thinking.</p>
-<p>For Gemini, the same instructions and question are sent together, with this additional instruction:</p>
-<pre>Return only JSON: {&quot;answer&quot;:&quot;A&quot;,&quot;confidence&quot;:0.75}.</pre>
 </details>
 </div>
 <div class="scope" id="scope"></div>
