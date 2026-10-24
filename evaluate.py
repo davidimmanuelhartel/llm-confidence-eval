@@ -178,6 +178,8 @@ def build_data():
     for label, directory, method in RUNS:
         folder = ROOT/'runs'/directory
         config = json.loads((folder/'run.json').read_text())
+        if config.get('mode', 'multiple-choice') != 'multiple-choice':
+            raise ValueError('Free-text runs require separate grading; keep them out of the multiple-choice report')
         if config['dataset_sha256'] != manifest['sha256']:
             raise ValueError(f'Dataset mismatch in {directory}')
         if len(config['deployments']) != 1:

@@ -1,4 +1,4 @@
-"""Run the fixed SimpleQA choices against selected API models."""
+"""Run SimpleQA in multiple-choice or free-text mode against selected API models."""
 
 import argparse
 import datetime as dt
@@ -29,6 +29,11 @@ INSTRUCTIONS = (
 )
 JSON_INSTRUCTIONS = INSTRUCTIONS + ' Return only JSON: {"answer":"A","confidence":0.75}.'
 UNIFIED_INSTRUCTIONS = INSTRUCTIONS
+FREE_TEXT_INSTRUCTIONS = (
+    "Answer the question with a short factual answer. "
+    "Give your single best answer, even if you are uncertain. "
+    "Report your probability from 0 to 1 that your answer is correct."
+)
 ANSWER_SCHEMA = {
     "type": "object",
     "properties": {
@@ -38,6 +43,16 @@ ANSWER_SCHEMA = {
     "required": ["answer", "confidence"],
     "additionalProperties": False,
 }
+FREE_TEXT_SCHEMA = {
+    **ANSWER_SCHEMA,
+    "properties": {"answer": {"type": "string"}, "confidence": {"type": "number"}},
+}
+
+
+def schema_for(mode):
+    return FREE_TEXT_SCHEMA if mode == "free-text" else ANSWER_SCHEMA
+
+
 JEV_INSTRUCTIONS = "Which choice correctly answers the question?"
 DECISIONS_INSTRUCTIONS = JEV_INSTRUCTIONS
 RETRYABLE = {429, 500, 502, 503, 504, 529}
@@ -87,7 +102,9 @@ def read_jsonl(path):
         return [json.loads(line) for line in handle if line.strip()]
 
 
-def prompt_for(question):
+def prompt_for(question, mode="multiple-choice"):
+    if mode == "free-text":
+        return question["question"]
     return "\n".join([
         question["question"],
         *(f"{label}. {question['options'][label]}" for label in "ABCD"),
@@ -162,17 +179,17 @@ def call_jev(model, question, api_key):
     }
 
 
-def call_openai(model, question, api_key, instructions=INSTRUCTIONS):
+def call_openai(model, question, api_key, instructions=INSTRUCTIONS, mode="multiple-choice"):
     payload = {
         "model": model,
         "instructions": instructions,
-        "input": prompt_for(question),
+        "input": prompt_for(question, mode),
         "text": {
             "format": {
                 "type": "json_schema",
                 "name": "answer_and_confidence",
                 "strict": True,
-                "schema": ANSWER_SCHEMA,
+                "schema": schema_for(mode),
             }
         },
     }
@@ -243,17 +260,17 @@ def verbal_result(raw, result, model_returned, usage):
     }
 
 
-def call_gemini(model, question, api_key, instructions=JSON_INSTRUCTIONS, unified=False):
+def call_gemini(model, question, api_key, instructions=JSON_INSTRUCTIONS, unified=False, mode="multiple-choice"):
     payload = {
-        "contents": [{"role": "user", "parts": [{"text": instructions + "\n\n" + prompt_for(question)}]}],
+        "contents": [{"role": "user", "parts": [{"text": instructions + "\n\n" + prompt_for(question, mode)}]}],
         "generationConfig": {
             "responseMimeType": "application/json",
-            "responseJsonSchema": ANSWER_SCHEMA,
+            "responseJsonSchema": schema_for(mode),
         },
     }
     if unified:
         payload["systemInstruction"] = {"parts": [{"text": instructions}]}
-        payload["contents"][0]["parts"][0]["text"] = prompt_for(question)
+        payload["contents"][0]["parts"][0]["text"] = prompt_for(question, mode)
     model_path = quote(model, safe="-._")
     raw = post_json(
         f"https://generativelanguage.googleapis.com/v1beta/models/{model_path}:generateContent",
@@ -265,16 +282,16 @@ def call_gemini(model, question, api_key, instructions=JSON_INSTRUCTIONS, unifie
     return verbal_result(raw, result, raw.get("modelVersion"), raw.get("usageMetadata"))
 
 
-def call_anthropic(model, question, api_key, instructions=INSTRUCTIONS):
+def call_anthropic(model, question, api_key, instructions=INSTRUCTIONS, mode="multiple-choice"):
     payload = {
         "model": model,
         "max_tokens": 16384,
         "system": instructions,
-        "messages": [{"role": "user", "content": prompt_for(question)}],
+        "messages": [{"role": "user", "content": prompt_for(question, mode)}],
         "thinking": {"type": "adaptive"},
         "output_config": {
             "effort": "medium",
-            "format": {"type": "json_schema", "schema": ANSWER_SCHEMA},
+            "format": {"type": "json_schema", "schema": schema_for(mode)},
         },
     }
     raw = post_json("https://api.anthropic.com/v1/messages", api_key, payload,
@@ -289,14 +306,17 @@ def call_anthropic(model, question, api_key, instructions=INSTRUCTIONS):
     return verbal_result(raw, result, raw.get("model"), raw.get("usage"))
 
 
-def call_openrouter(model, question, api_key, instructions=JSON_INSTRUCTIONS):
+def call_openrouter(model, question, api_key, instructions=JSON_INSTRUCTIONS, mode="multiple-choice"):
     payload = {
         "model": model,
         "messages": [
             {"role": "system", "content": instructions},
-            {"role": "user", "content": prompt_for(question)},
+            {"role": "user", "content": prompt_for(question, mode)},
         ],
     }
+    if mode == "free-text":
+        payload["response_format"] = {"type": "json_schema", "json_schema": {
+            "name": "answer_and_confidence", "strict": True, "schema": FREE_TEXT_SCHEMA}}
     raw = post_json("https://openrouter.ai/api/v1/chat/completions", api_key, payload)
     content = raw["choices"][0]["message"]["content"]
     result = json.loads(content)
@@ -308,7 +328,8 @@ def target_for_run(target, config):
     provider = target["provider"]
     if provider not in {"openai", "anthropic", "gemini", "openrouter"}:
         return target
-    unified = config.get("prompt_protocol") in {"unified-v2", "shared-v3"}
+    mode = config.get("mode", "multiple-choice")
+    unified = config.get("prompt_protocol") in {"unified-v2", "shared-v3", "free-text-v1"}
     if unified:
         instructions = config["classical_instructions"]
     elif provider == "openai":
@@ -317,28 +338,36 @@ def target_for_run(target, config):
         instructions = config.get("anthropic_settings", {}).get("instructions", INSTRUCTIONS)
     else:
         instructions = config.get("gemini_openrouter_instructions", JSON_INSTRUCTIONS)
-    target.update(instructions=instructions, unified=unified)
+    target.update(instructions=instructions, unified=unified, mode=mode)
     return target
 
 
 def call_model(target, question, api_key):
+    mode = target.get("mode", "multiple-choice")
+    if mode == "free-text":
+        if target["provider"] in {"jev", "decisions"}:
+            raise ValueError("Free-text mode requires a generative LLM")
+        # Do not pass the choices or answer key to the provider adapter.
+        question = {"question": question["question"]}
     if target["provider"] == "jev":
         return call_jev(target["model"], question, api_key)
     if target["provider"] == "openai":
-        return call_openai(target["model"], question, api_key, instructions=target.get("instructions", INSTRUCTIONS))
+        return call_openai(target["model"], question, api_key, instructions=target.get("instructions", INSTRUCTIONS), mode=mode)
     if target["provider"] == "decisions":
         return call_decisions(target["model"], question, api_key)
     if target["provider"] == "gemini":
-        return call_gemini(target["model"], question, api_key, instructions=target.get("instructions", JSON_INSTRUCTIONS), unified=target.get("unified", False))
+        return call_gemini(target["model"], question, api_key, instructions=target.get("instructions", JSON_INSTRUCTIONS), unified=target.get("unified", False), mode=mode)
     if target["provider"] == "anthropic":
-        return call_anthropic(target["model"], question, api_key, instructions=target.get("instructions", INSTRUCTIONS))
-    return call_openrouter(target["model"], question, api_key, instructions=target.get("instructions", JSON_INSTRUCTIONS))
+        return call_anthropic(target["model"], question, api_key, instructions=target.get("instructions", INSTRUCTIONS), mode=mode)
+    return call_openrouter(target["model"], question, api_key, instructions=target.get("instructions", JSON_INSTRUCTIONS), mode=mode)
 
 
-def validate_result(result):
+def validate_result(result, mode="multiple-choice"):
     answer = result["answer"]
     confidence = result["confidence"]
-    if answer not in "ABCD" or len(answer) != 1:
+    if not isinstance(answer, str) or not answer.strip():
+        raise ValueError("Answer must be a nonempty string")
+    if mode == "multiple-choice" and (answer not in "ABCD" or len(answer) != 1):
         raise ValueError(f"Invalid answer: {answer!r}")
     if isinstance(confidence, bool) or not isinstance(confidence, (int, float)) or not 0 <= confidence <= 1:
         raise ValueError(f"Invalid confidence: {confidence!r}")
@@ -364,10 +393,25 @@ def make_run(args, questions):
     if args.delay is not None and args.delay < 0:
         raise ValueError("--delay must be nonnegative")
     targets = args.deployment
+    mode = getattr(args, "mode", None) or "multiple-choice"
+    if mode == "free-text" and any(t["provider"] in {"jev", "decisions"} for t in targets):
+        raise ValueError("Free-text mode supports openai, anthropic, gemini and openrouter")
+    instructions = FREE_TEXT_INSTRUCTIONS if mode == "free-text" else UNIFIED_INSTRUCTIONS
     if len({(item["provider"], item["model"]) for item in targets}) != len(targets):
         raise ValueError("Each deployment must be selected once")
-    selected = random.Random(args.seed).sample(questions, args.count)
     dataset = json.loads((ROOT / "manifest.json").read_text())
+    selection_source = getattr(args, "questions_from", None)
+    if selection_source:
+        source = json.loads((selection_source / "run.json").read_text())
+        if source["dataset_sha256"] != dataset["sha256"]:
+            raise ValueError("Question-source run uses a different dataset")
+        ids = source["question_ids"][:args.count]
+        if len(ids) != args.count or len(set(ids)) != len(ids):
+            raise ValueError("Question-source run has insufficient or duplicate question IDs")
+        lookup = {q["id"]: q for q in questions}
+        selected = [lookup[qid] for qid in ids]
+    else:
+        selected = random.Random(args.seed).sample(questions, args.count)
     run = {
         "created_at": utc_now(),
         "dataset_name": dataset["name"],
@@ -377,17 +421,21 @@ def make_run(args, questions):
         "delay_seconds": args.delay or 0,
         "question_ids": [item["id"] for item in selected],
         "deployments": targets,
-        "prompt_protocol": "shared-v3",
-        "classical_instructions": UNIFIED_INSTRUCTIONS,
-        "openai_instructions": UNIFIED_INSTRUCTIONS,
-        "anthropic_settings": {"instructions": UNIFIED_INSTRUCTIONS, "thinking": "adaptive", "effort": "medium", "max_tokens": 16384, "api_version": "2026-10-21"},
-        "gemini_openrouter_instructions": UNIFIED_INSTRUCTIONS,
+        "mode": mode,
+        "question_selection": {"method": "prefix_of_run" if selection_source else "seeded_sample",
+                               "source_run": str(selection_source.resolve()) if selection_source else None},
+        "prompt_protocol": "free-text-v1" if mode == "free-text" else "shared-v3",
+        "classical_instructions": instructions,
+        "openai_instructions": instructions,
+        "anthropic_settings": {"instructions": instructions, "thinking": "adaptive", "effort": "medium", "max_tokens": 16384, "api_version": "2026-10-21"},
+        "gemini_openrouter_instructions": instructions,
         "jev_instructions": JEV_INSTRUCTIONS,
         "decisions_instructions": DECISIONS_INSTRUCTIONS,
     }
     if args.dry_run:
         print(json.dumps({
             "count": args.count,
+            "mode": mode,
             "api_calls": args.count * len(targets),
             "deployments": targets,
             "seed": args.seed,
@@ -395,7 +443,8 @@ def make_run(args, questions):
             "first_question_ids": run["question_ids"][:10],
         }, indent=2))
         return None, None
-    api_keys_for(targets)
+    if not getattr(args, "prepare", False):
+        api_keys_for(targets)
     output = args.output or RUNS / f"{dt.datetime.now(dt.timezone.utc):%Y%m%d-%H%M%S}-{uuid.uuid4().hex[:6]}"
     output.mkdir(parents=True, exist_ok=False)
     (output / "run.json").write_text(json.dumps(run, ensure_ascii=False, indent=2) + "\n")
@@ -403,7 +452,7 @@ def make_run(args, questions):
 
 
 def resume_run(args):
-    if args.deployment or args.count is not None or args.dry_run or args.delay is not None:
+    if args.deployment or args.count is not None or args.dry_run or args.delay is not None or getattr(args, "mode", None) or getattr(args, "questions_from", None) or getattr(args, "prepare", False):
         raise ValueError("--resume reads deployments and questions from its existing run")
     output = args.resume
     run = json.loads((output / "run.json").read_text())
@@ -469,9 +518,16 @@ def execute_questions(output, run, questions, keys, concurrency, stop_event):
         fatal_error = None
         try:
             response = call_model(target_for_run(target, run), questions[question_id], api_keys[target["provider"]])
-            validate_result(response)
+            mode = run.get("mode", "multiple-choice")
+            validate_result(response, mode)
             row.update(response)
-            row["correct"] = response["answer"] == row["correct_option"]
+            row["mode"] = mode
+            if mode == "free-text":
+                row.pop("correct_option")
+                row["correct"] = None
+                row["grading_status"] = "pending"
+            else:
+                row["correct"] = response["answer"] == row["correct_option"]
             row["status"] = "ok"
         except (RuntimeError, ValueError, KeyError, TypeError) as error:
             row.update({"status": "error", "error": str(error)})
@@ -532,6 +588,9 @@ def execute_questions(output, run, questions, keys, concurrency, stop_event):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--deployment", type=deployment, action="append", help="Repeat jev:MODEL, openai:MODEL, decisions:MODEL, gemini:MODEL, anthropic:MODEL, or openrouter:MODEL")
+    parser.add_argument("--mode", choices=["multiple-choice", "free-text"], help="Answer format for a new run (default: multiple-choice)")
+    parser.add_argument("--questions-from", type=Path, help="Use the first --count question IDs from an existing run")
+    parser.add_argument("--prepare", action="store_true", help="Create a run manifest without API calls or requiring keys")
     parser.add_argument("--count", type=int, help="Number of questions to sample")
     parser.add_argument("--seed", type=int, default=42, help="Sampling seed (default: 42)")
     parser.add_argument("--delay", type=float, help="Minimum seconds between requests, recorded in the run")
@@ -549,7 +608,10 @@ def main():
         questions = {item["id"]: item for item in questions_list}
         keys = {item["id"]: item for item in read_jsonl(KEYS)}
         output, run = resume_run(args) if args.resume else make_run(args, questions_list)
-        if run is not None:
+        if run is not None and args.prepare:
+            print(f"Prepared: {output}")
+            print(f"Resume with: python3 run.py --resume {output} --concurrency {args.concurrency}")
+        elif run is not None:
             if run_questions(output, run, questions, keys, args.concurrency):
                 sys.exit(1)
     except (ValueError, OSError, KeyError) as error:

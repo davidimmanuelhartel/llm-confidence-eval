@@ -145,3 +145,56 @@ instructions. Existing run directories preserve the original saved instructions
 and Gemini's original combined user-message format when resumed. New Gemini runs can be compared with the original OpenAI and Claude runs.
 Keep the earlier Gemini runs separate; do not pool results across prompt versions.
 Previously created `unified-v2` runs retain their saved instruction text.
+
+### Free-text confidence tests
+
+Use `--mode free-text` for generative models (OpenAI, Gemini, Anthropic and
+OpenRouter). Questions contain no choices. The answer is a free-text string,
+and confidence remains a number from 0 to 1. All providers receive this instruction:
+
+```text
+Answer the question with a short factual answer. Give your single best answer, even if you are uncertain. Report your probability from 0 to 1 that your answer is correct.
+```
+
+Provider output schemas request `answer` and `confidence`. The question text and
+instructions are separate, and answer keys stay local. Reasoning settings match
+the corresponding multiple-choice adapters. This is our free-text confidence
+protocol, not an exact reproduction of a published SimpleQA evaluation.
+
+Prepare a paired smoke test, without spending API credits:
+
+```sh
+python3 run.py --mode free-text --count 10 --questions-from runs/openai-gpt-6-luna-responses-full-2026-10-24 --deployment openai:gpt-6-luna --deployment openai:gpt-6.1-sol --deployment gemini:gemini-3.8-flash --deployment anthropic:claude-sonnet-5-5 --output runs/free-text-pilot-10-2026-10-25 --prepare
+python3 run.py --resume runs/free-text-pilot-10-2026-10-25 --concurrency 5
+```
+
+This requests the same 10 questions from each model (40 responses). The IDs are
+the first 10 from the named existing run, so free-text and multiple-choice
+responses can later be compared on identical questions. New runs use new output
+directories; resuming reads the recorded mode, instructions and question IDs.
+
+Free-text responses are saved with `correct: null` until graded. An API success
+means an answer was received, not that it was correct. To grade after the test:
+
+```sh
+python3 grade_free_text.py --run runs/free-text-pilot-10-2026-10-25 --export runs/free-text-pilot-10-2026-10-25/review.csv
+```
+
+The CSV contains the question, original reference answer and model answer, with
+model identity and confidence hidden. Exact matches (case and whitespace ignored)
+are prefilled as `correct`. Edit only `verdict`: `correct` for an equivalent factual
+answer, `incorrect` for a wrong answer, or `not_attempted` for an abstention.
+Do not penalize harmless aliases or equivalent date/number formats. Leave genuinely
+ambiguous cases blank for further review. Import the review:
+
+```sh
+python3 grade_free_text.py --run runs/free-text-pilot-10-2026-10-25 --review runs/free-text-pilot-10-2026-10-25/review.csv
+```
+
+`grades.json` stores grades separately from the original responses.
+`free-text-evaluation.json` includes accuracy, calibration and confidence bins;
+metrics are withheld for models with ungraded successful responses to avoid bias
+from scoring exact matches alone. It also compares shared graded question IDs.
+API errors and incomplete requests are counted separately. Ten questions are a
+smoke test, not enough for reliable calibration conclusions. The multiple-choice
+HTML report continues to use its existing runs.
