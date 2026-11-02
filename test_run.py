@@ -15,6 +15,31 @@ QUESTION = {
 
 
 class FreeProviderTests(unittest.TestCase):
+    def test_openrouter_decisions_uses_choice_probability(self):
+        target = run.deployment("openrouter-decisions:microsoft/microsoft-decision-1")
+        raw = {"model": "microsoft/microsoft-decision-1-20261009", "provider": "Azure",
+               "answers": {"answer": {"type": "choice", "choice": "B", "confidence": 0.6,
+                                      "probabilities": {"A": 0.1, "B": 0.7, "C": 0.1, "D": 0.1}}},
+               "usage": {"input_tokens": 100}}
+        with patch.object(run, "post_json", return_value=raw) as post:
+            result = run.call_model(target, QUESTION, "test-key")
+        self.assertEqual(post.call_args.args[0], "https://openrouter.ai/api/alpha/decisions")
+        payload = post.call_args.args[2]
+        self.assertEqual(payload["state"], QUESTION["question"])
+        self.assertEqual(payload["questions"]["answer"]["criteria"], QUESTION["options"])
+        self.assertEqual(payload["questions"]["answer"]["instructions"], run.JEV_INSTRUCTIONS)
+        self.assertNotIn("messages", payload)
+        self.assertEqual(result["confidence"], 0.7)
+        self.assertEqual(result["provider_confidence"], 0.6)
+        self.assertEqual(result["confidence_source"], "selected_choice_probability")
+        with self.assertRaisesRegex(ValueError, "generative"):
+            run.call_model({**target, "mode":"free-text"}, QUESTION, "test-key")
+        for invalid in [{"A": 0.1}, {"A": 0.1, "B": float('nan'), "C": 0.1, "D": 0.1},
+                        {"A": 0.1, "B": 0.1, "C": 0.1, "D": 0.1}]:
+            raw["answers"]["answer"]["probabilities"] = invalid
+            with patch.object(run, "post_json", return_value=raw), self.assertRaises(ValueError):
+                run.call_model(target, QUESTION, "test-key")
+
     def test_openai_decisions_choice_probabilities(self):
         raw = {
             "answers": [{
@@ -165,8 +190,29 @@ class FreeProviderTests(unittest.TestCase):
         self.assertEqual(result["model_returned"], model)
         self.assertEqual(post.call_args.args[2]["model"], model)
         self.assertEqual(run.deployment("openrouter:" + model)["model"], model)
+        self.assertEqual(run.deployment("openrouter:x-ai/grok-4.7")["model"], "x-ai/grok-4.7")
         with self.assertRaises(argparse.ArgumentTypeError):
-            run.deployment("openrouter:nvidia/nemotron-3-ultra-550b-a55b")
+            run.deployment("openrouter:openrouter/auto")
+
+    def test_paid_openrouter_schema_and_resume_settings(self):
+        settings = {"provider": {"require_parameters": True}, "max_tokens": 8192, "timeout": 900, "reasoning": {"enabled": False}}
+        config = {"prompt_protocol": "shared-v3", "classical_instructions": run.UNIFIED_INSTRUCTIONS,
+                  "openrouter_settings": settings}
+        target = run.target_for_run(run.deployment("openrouter:qwen/qwen3.8-flash"), config)
+        raw = {"choices": [{"finish_reason": "stop", "message": {"content": '{"answer":"B","confidence":0.8}'}}], "model": target["model"]}
+        with patch.object(run, "post_json", return_value=raw) as post:
+            result = run.call_model(target, QUESTION, "test-key")
+        payload = post.call_args.args[2]
+        self.assertEqual(payload["messages"][0]["content"], run.UNIFIED_INSTRUCTIONS)
+        self.assertEqual(payload["response_format"]["json_schema"]["schema"], run.schema_for("multiple-choice"))
+        self.assertEqual(payload["provider"], {"require_parameters": True})
+        self.assertEqual(payload["max_tokens"], 8192)
+        self.assertEqual(payload["reasoning"], {"enabled": False})
+        self.assertEqual(result["confidence"], 0.8)
+        self.assertIsNone(run.target_for_run(target, {"prompt_protocol":"shared-v3", "classical_instructions":run.UNIFIED_INSTRUCTIONS})["settings"])
+        raw["choices"][0]["finish_reason"] = "length"
+        with patch.object(run, "post_json", return_value=raw), self.assertRaisesRegex(ValueError, "incomplete"):
+            run.call_model(target, QUESTION, "test-key")
 
 
 class ParallelRunnerTests(unittest.TestCase):

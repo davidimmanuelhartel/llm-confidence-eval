@@ -1,0 +1,11 @@
+{"started_at": "2026-10-26T16:33:55+00:00", "concurrency": 20, "remaining": 4326}
+{"started_at": "2026-10-26T16:49:22+00:00", "concurrency": 20, "remaining": 670}
+{"started_at": "2026-10-26T16:54:29+00:00", "concurrency": 20, "remaining": 192}
+{"started_at": "2026-10-26T16:56:21+00:00", "concurrency": 20, "remaining": 68}
+{"started_at": "2026-10-26T16:56:59+00:00", "concurrency": 20, "remaining": 26}
+{"started_at": "2026-10-26T16:57:22+00:00", "concurrency": 20, "remaining": 13}
+{"started_at": "2026-10-26T16:57:47+00:00", "concurrency": 10, "remaining": 7}
+{"started_at": "2026-10-26T16:58:02+00:00", "concurrency": 5, "remaining": 5}
+{"started_at": "2026-10-26T16:58:19+00:00", "concurrency": 5, "remaining": 3}
+{"started_at": "2026-10-26T16:58:34+00:00", "concurrency": 1, "remaining": 1}
+{"started_at": "2026-10-26T16:59:08+00:00", "concurrency": 1, "remaining": 1}

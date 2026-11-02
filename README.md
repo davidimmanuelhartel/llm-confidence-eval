@@ -52,9 +52,11 @@ python3 run.py --deployment gemini:gemini-3.5-flash-lite --count 10 --seed 42 --
 python3 run.py --deployment openrouter:nvidia/nemotron-3-ultra-550b-a55b:free --count 10 --seed 42 --output runs/nemotron-ultra-pilot-10
 ```
 
-Create a [Gemini key in Google AI Studio](https://aistudio.google.com/apikey) or an [OpenRouter key](https://openrouter.ai/settings/keys). Check your project's [Gemini free tier limits](https://ai.google.dev/gemini-api/docs/rate-limits) before a large run. OpenRouter requires a specific `:free` model ID; its [free model list](https://openrouter.ai/collections/free-models) changes over time. The free OpenRouter account currently allows 50 requests per day, so a full dataset run needs multiple days. The runner stops on an API limit; resume the same directory when the quota resets.
+Create a [Gemini key in Google AI Studio](https://aistudio.google.com/apikey) or an [OpenRouter key](https://openrouter.ai/settings/keys). Check your project's [Gemini free tier limits](https://ai.google.dev/gemini-api/docs/rate-limits) before a large run. OpenRouter supports specific paid and `:free` model IDs; its [free model list](https://openrouter.ai/collections/free-models) changes over time. The free OpenRouter account currently allows 50 requests per day, so a full dataset run needs multiple days. The runner stops on an API limit; resume the same directory when the quota resets.
 
-Use `--dry-run` to see the sample size and request count before sending API requests. Each run creates a directory under `runs/` containing `run.json` (selected question IDs, model names, prompts, and dataset version) and `results.jsonl` (one response per question and model). Run directories are excluded from Git.
+Use `--dry-run` to see the sample size and request count before sending API requests. Each run creates a directory under `runs/` containing `run.json` (selected question IDs, model names, prompts, and dataset version) and `results.jsonl` (one response per attempted question and model). Saved run manifests, responses, execution settings, and reports are included in Git.
+
+The saved runs include full evaluations, pilots, interrupted runs, and prepared runs. Directories with only a `run.json` contain the setup for a run. Original responses and failed attempts are preserved; API keys and runner lock files stay local.
 
 To continue an interrupted run, use `python3 run.py --resume runs/RUN_DIRECTORY`. Successful responses are skipped; failed responses are attempted again. The latest row for each question and model is its current result.
 
@@ -93,24 +95,26 @@ python3 evaluate.py
 ```
 
 Open `reports/comparison.html` for a standalone report. To update the page from
-saved results every minute while Luna runs, start this in another terminal:
+saved results every minute while a run is in progress, start this in another terminal:
 
 ```sh
 python3 evaluate.py --serve
 ```
 
 Then open <http://127.0.0.1:8765>. The local server serves only the report and
-its analysis JSON. No API requests are made. Generated reports remain local.
-The six source runs are configured in `evaluate.py` under `RUNS`.
+its analysis JSON. No API requests are made. The saved HTML report and analysis
+JSON are included in `reports/`. The 20 source runs are configured in `evaluate.py`
+under `RUNS`.
 
-The report compares only questions successfully answered by all six systems,
+The report compares only questions successfully answered by all selected systems,
 with pending and failed counts shown separately. It includes 95% accuracy
-intervals, paired bootstrap intervals, sliding 10-point confidence windows (minimum 10 answers), 1% distribution histograms,
-and accuracy at a selected minimum confidence. The cutoff includes tied scores
-and shows retained counts, share, and accuracy uncertainty. Jev uses run 1. ECE still uses fixed 10% bins and all answers.
+intervals, paired bootstrap intervals, sliding confidence ranges (minimum 10 answers),
+and 1% distribution histograms. Selected ranges show answer counts, share,
+mean confidence, and accuracy uncertainty. Jev uses run 1. ECE uses fixed 10% bins
+on the shared comparison questions.
 A limited dataset spot check and its unresolved findings appear in the methods.
 
-Run the offline checks with `python3 -m unittest test_run test_evaluate`.
+Run the offline checks with `python3 -m unittest test_run test_evaluate test_free_text`.
 
 ### Claude Sonnet
 
@@ -202,3 +206,98 @@ HTML report continues to use its existing runs.
 The report uses `gemini-3.8-flash-shared-prompt-2026-10-25-004309` as the
 primary Gemini 3.8 Flash run, matching the instruction text and question order
 of the OpenAI and Claude runs. The earlier Gemini run remains saved separately.
+
+### Qwen, Grok, Llama and DeepSeek comparison
+
+Add credits at https://openrouter.ai/settings/credits and create an API key at https://openrouter.ai/settings/keys. Set `OPENROUTER_API_KEY` in the ignored `api-keys.local` file.
+
+`bash run-additional-models.sh` resumes the prepared 10-question pilot for each model, then runs all 4,326 questions for each in separate directories. Repeating the command preserves successful responses and resumes missing ones. The prepared manifests use the same question order and shared-v3 prompt as the existing comparison, with strict answer/confidence JSON, an 8,192 output-token limit and provider-default reasoning. Actual hosting provider and usage are stored in raw API responses. OpenRouter may use different hosts for the same model; model fallbacks are not configured.
+
+Models: Qwen3.8 Flash, Grok 4.7, Llama 3.3 70B Instruct, DeepSeek V4.1 Flash 1017. The launcher refers to the original prepared runs saved in `runs/`. The report uses the later Grok 4.3, Qwen with reasoning off, and Llama on DeepInfra runs listed in `evaluate.py`.
+
+### Microsoft-Decision-1
+
+Use `--deployment openrouter-decisions:microsoft/microsoft-decision-1` with the existing `OPENROUTER_API_KEY`. This adapter calls OpenRouter's Decisions endpoint (`/api/alpha/decisions`), with the same choice instruction as Jev and OpenAI Decisions. It records the selected option's probability as the evaluation confidence score and saves the separate provider confidence, full probability distribution, returned model version, usage, and raw response. It supports multiple-choice tasks only.
+
+Prepared runs in this checkout:
+
+```bash
+python3 run.py --resume runs/microsoft-decision-1-pilot-10-2026-10-27 --concurrency 4
+python3 run.py --resume runs/microsoft-decision-1-full-2026-10-27 --concurrency 4
+```
+
+Run the 10-question pilot first, then the full run after verifying it succeeds. Both preserve existing results when resumed. The full run contains all 4,326 questions in the existing comparison's order.
+
+Sources: [Microsoft announcement](https://commandline.microsoft.com/microsoft-decision-1-model-foundry/), [OpenRouter Decisions API](https://openrouter.ai/docs/api/api-reference/alphadecisions/submit-a-decisions-request).
+
+### Liquid d1
+
+Liquid d1 uses `openrouter-decisions:liquid/d1` and the existing `OPENROUTER_API_KEY`. It receives the same four choices and decision instruction as the other decision models. Its selected answer's probability is the confidence score.
+
+Start the 10-question pilot, then the full run once the pilot succeeds:
+
+```bash
+python3 run.py --resume runs/liquid-d1-pilot-10-2026-10-27 --concurrency 4
+python3 run.py --resume runs/liquid-d1-full-2026-10-27 --concurrency 4
+```
+
+The full run contains all 4,326 questions in the existing comparison's order. Both runs save results separately and can be resumed with the same command.
+
+Model: [Liquid d1 on OpenRouter](https://openrouter.ai/liquid/d1).
+
+### Mercury Decide, Cloudflare Clef Flash, and Solar Decide Flash
+
+These models use the existing `OPENROUTER_API_KEY` and the same decision instruction, four choices, and selected-answer probability as the other decision models. Each has a separate pilot and full run using the existing comparison's question order.
+
+Run each 10-question pilot first:
+
+```bash
+python3 run.py --resume runs/mercury-decide-pilot-10-2026-10-27 --concurrency 4
+python3 run.py --resume runs/clef-flash-pilot-10-2026-10-27 --concurrency 4
+python3 run.py --resume runs/solar-decide-flash-pilot-10-2026-10-27 --concurrency 4
+```
+
+After its pilot succeeds, start the corresponding full run of 4,326 questions:
+
+```bash
+python3 run.py --resume runs/mercury-decide-full-2026-10-27 --concurrency 4
+python3 run.py --resume runs/clef-flash-full-2026-10-27 --concurrency 4
+python3 run.py --resume runs/solar-decide-flash-full-2026-10-27 --concurrency 4
+```
+
+Repeat the same command to resume an interrupted run. Deployments: `openrouter-decisions:inception/mercury-decide`, `openrouter-decisions:cloudflare/clef-flash`, and `openrouter-decisions:upstage/solar-decide-flash`.
+
+### Drex, Liquid d1-ultra, and Claude Haiku
+
+Separate pilots and full runs are prepared for Drex v1.5, Liquid d1-ultra, Drex v2.0, and Claude Haiku 5.5. All use the existing comparison's question order. The decision models use `OPENROUTER_API_KEY`; Haiku uses `ANTHROPIC_API_KEY` and the same prompt and adaptive medium reasoning settings as the Sonnet run.
+
+Run the pilots in this order, starting with the lowest listed input-token price:
+
+```bash
+python3 run.py --resume runs/drex-1.5-pilot-10-2026-10-27 --concurrency 4
+python3 run.py --resume runs/liquid-d1-ultra-pilot-10-2026-10-27 --concurrency 4
+python3 run.py --resume runs/drex-2.0-pilot-10-2026-10-27 --concurrency 4
+python3 run.py --resume runs/claude-haiku-5-5-pilot-10-2026-10-27 --concurrency 4
+```
+
+After each pilot succeeds, its corresponding full run is ready:
+
+```bash
+python3 run.py --resume runs/drex-1.5-full-2026-10-27 --concurrency 4
+python3 run.py --resume runs/liquid-d1-ultra-full-2026-10-27 --concurrency 4
+python3 run.py --resume runs/drex-2.0-full-2026-10-27 --concurrency 4
+python3 run.py --resume runs/claude-haiku-5-5-full-2026-10-27 --concurrency 4
+```
+
+Each full run contains 4,326 questions and resumes without repeating successful answers. Decision-model confidence is the selected option's probability; Haiku reports its confidence in its JSON answer.
+
+
+### Article presentation
+
+`report-template.html` contains the standalone article and its interactions. The opening scroll story illustrates calibration, then compares the saved Jev and GPT-6 Luna results in the 80–90% confidence range. Counts, mean confidence, and accuracy come from the same analysis data as the charts; the 100-dot illustrations round observed accuracy and identify the different question subsets.
+
+The model map keeps decision-model labels on the left and generative-LLM labels on the right. Type filters and a model selector highlight results without changing the comparison sample. Distribution charts retain 1% bins and optional shared scales. Both calibration plots share draggable boundaries, numeric inputs, and range presets.
+
+Scroll scenes use native `IntersectionObserver` without external dependencies. Scene buttons provide manual navigation; reduced-motion and observer-free environments use a static comparison with all narrative text visible. Keyboard controls work for the model map and confidence boundaries.
+
+Design references: [ZEIT Online’s chart editing and storytelling approach](https://www.datawrapper.de/blog/zeit-online-julius-troeger), [Scrolleo’s sticky graphics and observer pattern](https://github.com/ZeitOnline/scrolleo), and [ZEIT’s data and visualization index](https://www.zeit.de/daten-und-visualisierung). The article uses its own layout and implementation.

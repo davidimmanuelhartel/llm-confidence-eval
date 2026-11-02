@@ -1,7 +1,15 @@
 __pycache__/
 *.pyc
 .DS_Store
-runs/
+runs/*
+!runs/*/
+runs/*/*
+!runs/*/run.json
+!runs/*/results.jsonl
+!runs/*/executions.jsonl
+!runs/pilot-10-comparison.csv
 .env.local
 api-keys.local
-reports/
+reports/*
+!reports/comparison.json
+!reports/comparison.html

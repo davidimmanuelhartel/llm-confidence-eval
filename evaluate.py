@@ -18,6 +18,20 @@ RUNS = [
     ("Gemini 3.8 Flash", "gemini-3.8-flash-shared-prompt-2026-10-25-004309", "Stated confidence"),
     ("GPT-6.1 Sol", "openai-gpt-6.1-sol-responses-full-2026-10-24-234356", "Stated confidence"),
     ("Claude Sonnet 5.5", "claude-sonnet-5-5-full-2026-10-25", "Stated confidence"),
+    ("Qwen 3.8 Flash", "qwen-no-thinking-full-2026-10-26", "Stated confidence · reasoning off"),
+    ("Llama 3.3 70B", "llama-deepinfra-full-2026-10-26", "Stated confidence · DeepInfra"),
+    ("DeepSeek V4.1 Flash", "deepseek-openrouter-full-2026-10-26-154452", "Stated confidence"),
+    ("Grok 4.3", "grok-4.3-openrouter-full-2026-10-26", "Stated confidence"),
+    ("GLM 5.3 Flash", "glm-5.3-flash-openrouter-full-2026-10-26", "Stated confidence"),
+    ("Microsoft Decision-1", "microsoft-decision-1-full-2026-10-27", "Choice probability"),
+    ("Liquid d1", "liquid-d1-full-2026-10-27", "Choice probability"),
+    ("Mercury Decide", "mercury-decide-full-2026-10-27", "Choice probability"),
+    ("Cloudflare Clef Flash", "clef-flash-full-2026-10-27", "Choice probability"),
+    ("Solar Decide Flash", "solar-decide-flash-full-2026-10-27", "Choice probability"),
+    ("Drex v1.5", "drex-1.5-full-2026-10-27", "Choice probability"),
+    ("Drex v2.0", "drex-2.0-full-2026-10-27", "Choice probability"),
+    ("Liquid d1-ultra", "liquid-d1-ultra-full-2026-10-27", "Choice probability"),
+    ("Claude Haiku 5.5", "claude-haiku-5-5-full-2026-10-27", "Stated confidence"),
 ]
 
 
@@ -201,6 +215,7 @@ def build_data():
             ok[qid] = (p,int(r['answer']==keys[qid]['correct_option']))
         failures = [r for r in latest.values() if r['status']!='ok']
         models.append(dict(name=label, run=directory, method=method, model=target['model'],
+                           model_type=('Decision model' if target['provider'] in {'jev', 'decisions', 'openrouter-decisions'} else 'Generative LLM'),
                            total=len(expected), completed=len(ok), failed=len(failures),
                            refusals=sum('refus' in r.get('error','').lower() for r in failures),
                            pending=len(expected)-len(latest)))

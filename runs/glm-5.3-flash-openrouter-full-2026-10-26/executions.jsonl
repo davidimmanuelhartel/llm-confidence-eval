@@ -1,0 +1,16 @@
+{"started_at": "2026-10-26T16:25:34+00:00", "concurrency": 10, "remaining": 4326}
+{"started_at": "2026-10-26T16:30:07+00:00", "concurrency": 20, "remaining": 3978}
+{"started_at": "2026-10-26T16:49:53+00:00", "concurrency": 20, "remaining": 179}
+{"started_at": "2026-10-26T16:54:24+00:00", "concurrency": 20, "remaining": 138}
+{"started_at": "2026-10-26T16:56:32+00:00", "concurrency": 20, "remaining": 92}
+{"started_at": "2026-10-26T16:56:38+00:00", "concurrency": 10, "remaining": 92}
+{"started_at": "2026-10-26T16:57:34+00:00", "concurrency": 10, "remaining": 92}
+{"started_at": "2026-10-26T16:58:57+00:00", "concurrency": 10, "remaining": 92}
+{"started_at": "2026-10-26T17:05:23+00:00", "concurrency": 10, "remaining": 86}
+{"started_at": "2026-10-26T17:08:15+00:00", "concurrency": 10, "remaining": 84}
+{"started_at": "2026-10-27T12:19:10+00:00", "concurrency": 10, "remaining": 84}
+{"started_at": "2026-10-27T12:19:26+00:00", "concurrency": 10, "remaining": 83}
+{"started_at": "2026-10-27T12:30:56+00:00", "concurrency": 10, "remaining": 80}
+{"started_at": "2026-10-27T12:32:20+00:00", "concurrency": 10, "remaining": 79}
+{"started_at": "2026-10-27T12:32:59+00:00", "concurrency": 10, "remaining": 54}
+{"started_at": "2026-10-27T12:33:11+00:00", "concurrency": 10, "remaining": 45}

@@ -6,6 +6,7 @@ import concurrent.futures
 import fcntl
 import http.client
 import json
+import math
 import os
 import random
 import signal
@@ -88,12 +89,12 @@ def load_local_keys():
 
 def deployment(value):
     provider, separator, model = value.partition(":")
-    if separator != ":" or provider not in {"jev", "openai", "decisions", "gemini", "openrouter", "anthropic"} or not model:
-        raise argparse.ArgumentTypeError("Use jev:MODEL, openai:MODEL, decisions:MODEL, gemini:MODEL, anthropic:MODEL, or openrouter:MODEL")
+    if separator != ":" or provider not in {"jev", "openai", "decisions", "gemini", "openrouter", "openrouter-decisions", "anthropic"} or not model:
+        raise argparse.ArgumentTypeError("Use jev:MODEL, openai:MODEL, decisions:MODEL, gemini:MODEL, anthropic:MODEL, openrouter:MODEL, or openrouter-decisions:MODEL")
     if provider == "decisions" and model != "gpt-6-luna":
         raise argparse.ArgumentTypeError("OpenAI Decisions currently supports only gpt-6-luna")
-    if provider == "openrouter" and not model.endswith(":free"):
-        raise argparse.ArgumentTypeError("OpenRouter models must use a specific :free model ID")
+    if provider in {"openrouter", "openrouter-decisions"} and ("/" not in model or model.startswith("openrouter/")):
+        raise argparse.ArgumentTypeError("OpenRouter needs a specific publisher/model ID")
     return {"provider": provider, "model": model}
 
 
@@ -306,7 +307,39 @@ def call_anthropic(model, question, api_key, instructions=INSTRUCTIONS, mode="mu
     return verbal_result(raw, result, raw.get("model"), raw.get("usage"))
 
 
-def call_openrouter(model, question, api_key, instructions=JSON_INSTRUCTIONS, mode="multiple-choice"):
+def call_openrouter_decisions(model, question, api_key):
+    payload = {
+        "model": model,
+        "state": question["question"],
+        "questions": {"answer": {
+            "type": "choice", "instructions": DECISIONS_INSTRUCTIONS,
+            "criteria": {label: question["options"][label] for label in "ABCD"},
+        }},
+    }
+    raw = post_json("https://openrouter.ai/api/alpha/decisions", api_key, payload)
+    if raw.get("error"):
+        raise ValueError(f"OpenRouter decision error: {raw['error']}")
+    answer = raw["answers"]["answer"]
+    if answer.get("type") != "choice":
+        raise ValueError("Expected a choice decision response")
+    probabilities = answer["probabilities"]
+    if not isinstance(probabilities, dict) or set(probabilities) != set("ABCD"):
+        raise ValueError("Decision response did not include all four choice probabilities")
+    if any(isinstance(p, bool) or not isinstance(p, (int, float)) or not math.isfinite(p)
+           or not 0 <= p <= 1 for p in probabilities.values()):
+        raise ValueError("Invalid decision probabilities")
+    if not math.isclose(sum(probabilities.values()), 1, abs_tol=1e-3):
+        raise ValueError("Decision probabilities do not sum to one")
+    letter = answer["choice"]
+    if letter not in probabilities:
+        raise ValueError("Decision selected an unknown choice")
+    return {"answer": letter, "confidence": probabilities[letter],
+            "confidence_source": "selected_choice_probability", "probabilities": probabilities,
+            "provider_confidence": answer.get("confidence"), "model_returned": raw.get("model"),
+            "usage": raw.get("usage"), "raw_response": raw}
+
+
+def call_openrouter(model, question, api_key, instructions=JSON_INSTRUCTIONS, mode="multiple-choice", settings=None):
     payload = {
         "model": model,
         "messages": [
@@ -317,8 +350,21 @@ def call_openrouter(model, question, api_key, instructions=JSON_INSTRUCTIONS, mo
     if mode == "free-text":
         payload["response_format"] = {"type": "json_schema", "json_schema": {
             "name": "answer_and_confidence", "strict": True, "schema": FREE_TEXT_SCHEMA}}
-    raw = post_json("https://openrouter.ai/api/v1/chat/completions", api_key, payload)
-    content = raw["choices"][0]["message"]["content"]
+    if settings:
+        payload["response_format"] = {"type": "json_schema", "json_schema": {
+            "name": "answer_and_confidence", "strict": True, "schema": schema_for(mode)}}
+        payload["provider"] = settings["provider"]
+        payload["max_tokens"] = settings["max_tokens"]
+        if "reasoning" in settings:
+            payload["reasoning"] = settings["reasoning"]
+    raw = post_json("https://openrouter.ai/api/v1/chat/completions", api_key, payload,
+                    timeout=settings["timeout"] if settings else 120)
+    if raw.get("error"):
+        raise ValueError(f"OpenRouter error: {raw['error']}")
+    choice = raw["choices"][0]
+    if settings and choice.get("finish_reason") != "stop":
+        raise ValueError(f"OpenRouter response incomplete: {choice.get('finish_reason')}")
+    content = choice["message"]["content"]
     result = json.loads(content)
     return verbal_result(raw, result, raw.get("model"), raw.get("usage"))
 
@@ -338,6 +384,8 @@ def target_for_run(target, config):
         instructions = config.get("anthropic_settings", {}).get("instructions", INSTRUCTIONS)
     else:
         instructions = config.get("gemini_openrouter_instructions", JSON_INSTRUCTIONS)
+    if provider == "openrouter":
+        target["settings"] = config.get("openrouter_settings")
     target.update(instructions=instructions, unified=unified, mode=mode)
     return target
 
@@ -345,10 +393,12 @@ def target_for_run(target, config):
 def call_model(target, question, api_key):
     mode = target.get("mode", "multiple-choice")
     if mode == "free-text":
-        if target["provider"] in {"jev", "decisions"}:
+        if target["provider"] in {"jev", "decisions", "openrouter-decisions"}:
             raise ValueError("Free-text mode requires a generative LLM")
         # Do not pass the choices or answer key to the provider adapter.
         question = {"question": question["question"]}
+    if target["provider"] == "openrouter-decisions":
+        return call_openrouter_decisions(target["model"], question, api_key)
     if target["provider"] == "jev":
         return call_jev(target["model"], question, api_key)
     if target["provider"] == "openai":
@@ -359,7 +409,7 @@ def call_model(target, question, api_key):
         return call_gemini(target["model"], question, api_key, instructions=target.get("instructions", JSON_INSTRUCTIONS), unified=target.get("unified", False), mode=mode)
     if target["provider"] == "anthropic":
         return call_anthropic(target["model"], question, api_key, instructions=target.get("instructions", INSTRUCTIONS), mode=mode)
-    return call_openrouter(target["model"], question, api_key, instructions=target.get("instructions", JSON_INSTRUCTIONS), mode=mode)
+    return call_openrouter(target["model"], question, api_key, instructions=target.get("instructions", JSON_INSTRUCTIONS), mode=mode, settings=target.get("settings"))
 
 
 def validate_result(result, mode="multiple-choice"):
@@ -374,7 +424,7 @@ def validate_result(result, mode="multiple-choice"):
 
 
 def api_keys_for(targets):
-    variables = {"jev": "TYPESAFE_API_KEY", "openai": "OPENAI_API_KEY", "decisions": "OPENAI_API_KEY", "gemini": "GEMINI_API_KEY", "openrouter": "OPENROUTER_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}
+    variables = {"jev": "TYPESAFE_API_KEY", "openai": "OPENAI_API_KEY", "decisions": "OPENAI_API_KEY", "gemini": "GEMINI_API_KEY", "openrouter": "OPENROUTER_API_KEY", "openrouter-decisions": "OPENROUTER_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}
     keys = {}
     for target in targets:
         provider = target["provider"]
@@ -394,8 +444,22 @@ def make_run(args, questions):
         raise ValueError("--delay must be nonnegative")
     targets = args.deployment
     mode = getattr(args, "mode", None) or "multiple-choice"
-    if mode == "free-text" and any(t["provider"] in {"jev", "decisions"} for t in targets):
+    if mode == "free-text" and any(t["provider"] in {"jev", "decisions", "openrouter-decisions"} for t in targets):
         raise ValueError("Free-text mode supports openai, anthropic, gemini and openrouter")
+    router_options = any(getattr(args, key, None) is not None for key in
+                         ("openrouter_max_tokens", "openrouter_host", "openrouter_reasoning"))
+    if router_options and any(t["provider"] != "openrouter" for t in targets):
+        raise ValueError("OpenRouter settings require OpenRouter-only deployments")
+    router_settings = {"provider": {"require_parameters": True}, "max_tokens": 8192, "timeout": 900}
+    if getattr(args, "openrouter_max_tokens", None) is not None:
+        if args.openrouter_max_tokens < 1:
+            raise ValueError("--openrouter-max-tokens must be positive")
+        router_settings["max_tokens"] = args.openrouter_max_tokens
+    if getattr(args, "openrouter_host", None):
+        router_settings["provider"].update(only=[args.openrouter_host], allow_fallbacks=False)
+    if getattr(args, "openrouter_reasoning", None):
+        router_settings["reasoning"] = ({"enabled": False} if args.openrouter_reasoning == "off"
+                                        else {"effort": args.openrouter_reasoning})
     instructions = FREE_TEXT_INSTRUCTIONS if mode == "free-text" else UNIFIED_INSTRUCTIONS
     if len({(item["provider"], item["model"]) for item in targets}) != len(targets):
         raise ValueError("Each deployment must be selected once")
@@ -429,6 +493,7 @@ def make_run(args, questions):
         "openai_instructions": instructions,
         "anthropic_settings": {"instructions": instructions, "thinking": "adaptive", "effort": "medium", "max_tokens": 16384, "api_version": "2026-10-21"},
         "gemini_openrouter_instructions": instructions,
+        "openrouter_settings": router_settings,
         "jev_instructions": JEV_INSTRUCTIONS,
         "decisions_instructions": DECISIONS_INSTRUCTIONS,
     }
@@ -452,6 +517,9 @@ def make_run(args, questions):
 
 
 def resume_run(args):
+    if any(getattr(args, key, None) is not None for key in
+           ("openrouter_max_tokens", "openrouter_host", "openrouter_reasoning")):
+        raise ValueError("--resume preserves the run's saved OpenRouter settings; create a new run to change them")
     if args.deployment or args.count is not None or args.dry_run or args.delay is not None or getattr(args, "mode", None) or getattr(args, "questions_from", None) or getattr(args, "prepare", False):
         raise ValueError("--resume reads deployments and questions from its existing run")
     output = args.resume
@@ -587,10 +655,13 @@ def execute_questions(output, run, questions, keys, concurrency, stop_event):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--deployment", type=deployment, action="append", help="Repeat jev:MODEL, openai:MODEL, decisions:MODEL, gemini:MODEL, anthropic:MODEL, or openrouter:MODEL")
+    parser.add_argument("--deployment", type=deployment, action="append", help="Repeat jev:MODEL, openai:MODEL, decisions:MODEL, gemini:MODEL, anthropic:MODEL, openrouter:MODEL, or openrouter-decisions:MODEL")
     parser.add_argument("--mode", choices=["multiple-choice", "free-text"], help="Answer format for a new run (default: multiple-choice)")
     parser.add_argument("--questions-from", type=Path, help="Use the first --count question IDs from an existing run")
     parser.add_argument("--prepare", action="store_true", help="Create a run manifest without API calls or requiring keys")
+    parser.add_argument("--openrouter-max-tokens", type=int, help="Output token limit for new OpenRouter runs")
+    parser.add_argument("--openrouter-host", help="Pin a new OpenRouter run to one host slug, with no fallback")
+    parser.add_argument("--openrouter-reasoning", choices=["off", "low", "medium", "high"], help="Reasoning setting for new OpenRouter runs")
     parser.add_argument("--count", type=int, help="Number of questions to sample")
     parser.add_argument("--seed", type=int, default=42, help="Sampling seed (default: 42)")
     parser.add_argument("--delay", type=float, help="Minimum seconds between requests, recorded in the run")
