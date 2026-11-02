@@ -1,0 +1,176 @@
+{
+  "protocol_version": 1,
+  "seed": 42,
+  "generative_instructions": "Choose exactly one answer, A, B, C, or D. Report your probability from 0 to 1 that your selected answer is correct. Answer the question using the supplied choices.",
+  "decision_instructions": "Which choice correctly answers the question?",
+  "models": [
+    {
+      "id": "jev",
+      "name": "Jev",
+      "provider": "jev",
+      "model": "jev-1.14.0"
+    },
+    {
+      "id": "openai-decisions",
+      "name": "OpenAI Decisions API",
+      "provider": "decisions",
+      "model": "gpt-6-luna"
+    },
+    {
+      "id": "gpt-6-luna",
+      "name": "GPT-6 Luna",
+      "provider": "openai",
+      "model": "gpt-6-luna"
+    },
+    {
+      "id": "gemini-3.8-flash",
+      "name": "Gemini 3.8 Flash",
+      "provider": "gemini",
+      "model": "gemini-3.8-flash"
+    },
+    {
+      "id": "claude-sonnet-5.5",
+      "name": "Claude Sonnet 5.5",
+      "provider": "anthropic",
+      "model": "claude-sonnet-5-5",
+      "settings": {
+        "thinking": "adaptive",
+        "effort": "medium",
+        "max_tokens": 16384,
+        "api_version": "2026-10-21"
+      }
+    },
+    {
+      "id": "qwen-3.8-flash",
+      "name": "Qwen 3.8 Flash",
+      "provider": "openrouter",
+      "model": "qwen/qwen3.8-flash",
+      "settings": {
+        "provider": {
+          "require_parameters": true
+        },
+        "max_tokens": 256,
+        "timeout": 900,
+        "reasoning": {
+          "enabled": false
+        }
+      }
+    },
+    {
+      "id": "llama-3.3-70b",
+      "name": "Llama 3.3 70B",
+      "provider": "openrouter",
+      "model": "meta-llama/llama-3.3-70b-instruct",
+      "settings": {
+        "provider": {
+          "require_parameters": true,
+          "only": [
+            "deepinfra"
+          ],
+          "allow_fallbacks": false
+        },
+        "max_tokens": 256,
+        "timeout": 900
+      }
+    },
+    {
+      "id": "deepseek-v4.1-flash",
+      "name": "DeepSeek V4.1 Flash",
+      "provider": "openrouter",
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "settings": {
+        "provider": {
+          "require_parameters": true
+        },
+        "max_tokens": 8192,
+        "timeout": 900
+      }
+    },
+    {
+      "id": "grok-4.3",
+      "name": "Grok 4.3",
+      "provider": "openrouter",
+      "model": "x-ai/grok-4.3",
+      "settings": {
+        "provider": {
+          "require_parameters": true
+        },
+        "max_tokens": 8192,
+        "timeout": 900
+      }
+    },
+    {
+      "id": "glm-5.3-flash",
+      "name": "GLM 5.3 Flash",
+      "provider": "openrouter",
+      "model": "z-ai/glm-5.3-flash",
+      "settings": {
+        "provider": {
+          "require_parameters": true
+        },
+        "max_tokens": 8192,
+        "timeout": 900
+      }
+    },
+    {
+      "id": "microsoft-decision-1",
+      "name": "Microsoft Decision-1",
+      "provider": "openrouter-decisions",
+      "model": "microsoft/microsoft-decision-1"
+    },
+    {
+      "id": "liquid-d1",
+      "name": "Liquid d1",
+      "provider": "openrouter-decisions",
+      "model": "liquid/d1"
+    },
+    {
+      "id": "mercury-decide",
+      "name": "Mercury Decide",
+      "provider": "openrouter-decisions",
+      "model": "inception/mercury-decide"
+    },
+    {
+      "id": "clef-flash",
+      "name": "Cloudflare Clef Flash",
+      "provider": "openrouter-decisions",
+      "model": "cloudflare/clef-flash"
+    },
+    {
+      "id": "solar-decide-flash",
+      "name": "Solar Decide Flash",
+      "provider": "openrouter-decisions",
+      "model": "upstage/solar-decide-flash"
+    },
+    {
+      "id": "drex-1.5",
+      "name": "Drex v1.5",
+      "provider": "openrouter-decisions",
+      "model": "nace-ai/drex-v1.5"
+    },
+    {
+      "id": "drex-2.0",
+      "name": "Drex v2.0",
+      "provider": "openrouter-decisions",
+      "model": "nace-ai/drex-v2.0"
+    },
+    {
+      "id": "liquid-d1-ultra",
+      "name": "Liquid d1-ultra",
+      "provider": "openrouter-decisions",
+      "model": "liquid/d1-ultra"
+    },
+    {
+      "id": "claude-haiku-5.5",
+      "name": "Claude Haiku 5.5",
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "settings": {
+        "thinking": "adaptive",
+        "effort": "medium",
+        "max_tokens": 16384,
+        "api_version": "2026-10-21"
+      }
+    }
+  ]
+}
