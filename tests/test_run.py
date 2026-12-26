@@ -11,6 +11,7 @@ from unittest.mock import MagicMock, patch
 import urllib.error
 
 import run
+from src import inference, datasets
 
 EXPERIMENT = json.loads((run.ROOT / "models.json").read_text())
 MODELS = {m["id"]: m for m in EXPERIMENT["models"]}
@@ -21,7 +22,7 @@ QUESTION = {"id": "q0", "question": "Which is correct?",
 class BenchmarkTests(unittest.TestCase):
     def setUp(self):
         # Every test must remain offline, including failure paths.
-        guard = patch.object(run.urllib.request, "urlopen", side_effect=AssertionError("Unexpected network request"))
+        guard = patch.object(inference.urllib.request, "urlopen", side_effect=AssertionError("Unexpected network request"))
         guard.start()
         self.addCleanup(guard.stop)
         self.directory = tempfile.TemporaryDirectory()
@@ -56,7 +57,7 @@ class BenchmarkTests(unittest.TestCase):
             if slug == "openai-decisions":
                 raw = {"answers": [{**answer, "probabilities": [
                     {"value": k, "probability": v} for k, v in probabilities.items()]}]}
-            with self.subTest(slug=slug), patch.object(run, "post_json", return_value=raw):
+            with self.subTest(slug=slug), patch.object(inference, "post_json", return_value=raw):
                 result = run.call_model(MODELS[slug], QUESTION, "test-key", EXPERIMENT)
                 self.assertEqual(result["confidence"], .7)
                 self.assertEqual(result["provider_confidence"], .6)
@@ -65,7 +66,7 @@ class BenchmarkTests(unittest.TestCase):
     def test_jev_rounded_probabilities_are_preserved(self):
         raw = {"answers": {"answer": {"choice": "B", "probabilities": {
             "A": .11, "B": .7, "C": .1, "D": .1}}}}
-        with patch.object(run, "post_json", return_value=raw):
+        with patch.object(inference, "post_json", return_value=raw):
             result = run.call_model(MODELS["jev"], QUESTION, "test-key", EXPERIMENT)
         self.assertEqual(result["confidence"], .7)
         self.assertEqual(result["probabilities"], raw["answers"]["answer"]["probabilities"])
@@ -80,7 +81,7 @@ class BenchmarkTests(unittest.TestCase):
         }
         captured = {}
         for slug, raw in responses.items():
-            with patch.object(run, "post_json", return_value=raw) as post:
+            with patch.object(inference, "post_json", return_value=raw) as post:
                 result = run.call_model(MODELS[slug], QUESTION, "test-key", EXPERIMENT)
                 self.assertEqual(result["confidence"], .8)
                 captured[slug] = post.call_args.args[2]
@@ -98,7 +99,7 @@ class BenchmarkTests(unittest.TestCase):
     def test_model_specific_host_and_reasoning_settings(self):
         raw = {"choices": [{"finish_reason": "stop", "message": {"content": '{"answer":"B","confidence":0.8}'}}]}
         for slug in ("qwen-3.8-flash", "llama-3.3-70b"):
-            with patch.object(run, "post_json", return_value=raw) as post:
+            with patch.object(inference, "post_json", return_value=raw) as post:
                 run.call_model(MODELS[slug], QUESTION, "test-key", EXPERIMENT)
             payload = post.call_args.args[2]
             self.assertEqual(payload["max_tokens"], 256)
@@ -113,14 +114,14 @@ class BenchmarkTests(unittest.TestCase):
             ("claude-haiku-5.5", {"stop_reason": "max_tokens", "content": []}),
             ("grok-4.3", {"choices": [{"finish_reason": "length", "message": {"content": "{}"}}]}),
         ]:
-            with self.subTest(slug=slug), patch.object(run, "post_json", return_value=raw):
+            with self.subTest(slug=slug), patch.object(inference, "post_json", return_value=raw):
                 with self.assertRaisesRegex(ValueError, "incomplete"):
                     run.call_model(MODELS[slug], QUESTION, "test-key", EXPERIMENT)
 
     def test_invalid_confidence_is_rejected(self):
         for value in [float("nan"), float("inf"), -.1, 1.1, True, "0.8"]:
             with self.subTest(value=value), self.assertRaises(ValueError):
-                run.validate_result({"answer": "B", "confidence": value})
+                inference.validate_result({"answer": "B", "confidence": value})
 
     def test_resume_skips_successes_and_replaces_errors(self):
         previous = self.row("q0")
@@ -130,7 +131,7 @@ class BenchmarkTests(unittest.TestCase):
             self.assertEqual(call.call_count, 7)
             self.assertEqual(self.execute(), 0)
             self.assertEqual(call.call_count, 7)
-        rows = run.read_jsonl(self.path)
+        rows = datasets.read_jsonl(self.path)
         self.assertEqual(len(rows), 8)
         self.assertEqual([r["question_id"] for r in rows], self.order)
         self.assertEqual(rows[0], previous)
@@ -146,7 +147,7 @@ class BenchmarkTests(unittest.TestCase):
         with patch.object(run, "call_model", side_effect=response) as call:
             self.assertEqual(self.execute(stop=stop), 6)
             self.assertEqual(call.call_count, 2)
-        self.assertEqual(len(run.read_jsonl(self.path)), 2)
+        self.assertEqual(len(datasets.read_jsonl(self.path)), 2)
 
     def test_fatal_failure_saves_other_inflight_response(self):
         barrier = threading.Barrier(2)
@@ -159,7 +160,7 @@ class BenchmarkTests(unittest.TestCase):
         with patch.object(run, "call_model", side_effect=response):
             with self.assertRaisesRegex(run.APIRequestError, "in-flight results saved"):
                 self.execute()
-        rows = run.read_jsonl(self.path)
+        rows = datasets.read_jsonl(self.path)
         self.assertEqual(len(rows), 2)
         self.assertEqual({r["status"] for r in rows}, {"ok", "error"})
 
@@ -205,7 +206,7 @@ class BenchmarkTests(unittest.TestCase):
             self.assertEqual(call.call_count, 5)
         _, questions, _ = run.load_dataset()
         order = run.random.Random(EXPERIMENT["seed"]).sample(questions, len(questions))
-        self.assertEqual([r["question_id"] for r in run.read_jsonl(self.path)], [q["id"] for q in order[:5]])
+        self.assertEqual([r["question_id"] for r in datasets.read_jsonl(self.path)], [q["id"] for q in order[:5]])
 
     def test_completed_journal_is_compacted_on_resume(self):
         rows = [self.row("q0", "error"), self.row("q0")]
@@ -213,7 +214,7 @@ class BenchmarkTests(unittest.TestCase):
         with patch.object(run, "call_model") as call:
             self.assertEqual(self.execute(count=1), 0)
         call.assert_not_called()
-        self.assertEqual(run.read_jsonl(self.path), [self.row("q0")])
+        self.assertEqual(datasets.read_jsonl(self.path), [self.row("q0")])
 
     def test_summary_compares_only_shared_successful_questions(self):
         first, second = MODELS["gpt-6-luna"], MODELS["jev"]
@@ -240,18 +241,18 @@ class BenchmarkTests(unittest.TestCase):
     def test_quota_failure_does_not_retry_or_expose_key(self):
         body = json.dumps({"error": {"type": "insufficient_quota", "message": "test-key"}}).encode()
         error = urllib.error.HTTPError("https://example.com", 429, "quota", {}, io.BytesIO(body))
-        with patch.object(run.urllib.request, "urlopen", side_effect=error) as request:
+        with patch.object(inference.urllib.request, "urlopen", side_effect=error) as request:
             with self.assertRaises(run.APIRequestError) as caught:
-                run.post_json("https://example.com", "test-key", {})
+                inference.post_json("https://example.com", "test-key", {})
         self.assertEqual(request.call_count, 1)
         self.assertNotIn("test-key", str(caught.exception))
 
     def test_transient_connection_failure_retries(self):
         response = MagicMock()
         response.__enter__.return_value = io.BytesIO(b'{"ok":true}')
-        with patch.object(run.urllib.request, "urlopen", side_effect=[
-            run.http.client.RemoteDisconnected("closed"), response]) as request, patch.object(run.time, "sleep"):
-            self.assertEqual(run.post_json("https://example.com", "test-key", {}), {"ok": True})
+        with patch.object(inference.urllib.request, "urlopen", side_effect=[
+            inference.http.client.RemoteDisconnected("closed"), response]) as request, patch.object(run.time, "sleep"):
+            self.assertEqual(inference.post_json("https://example.com", "test-key", {}), {"ok": True})
         self.assertEqual(request.call_count, 2)
 
 

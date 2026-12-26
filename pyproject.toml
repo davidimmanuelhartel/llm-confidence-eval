@@ -1,0 +1,9 @@
+[project]
+name = "llm-confidence-eval"
+version = "0.2.0"
+description = "Compare stated confidence with selected-choice probabilities on SimpleQA-MCQ"
+requires-python = ">=3.10"
+dependencies = []
+
+[tool.uv]
+package = false
